@@ -1,13 +1,15 @@
 import { ArrowUp, Paperclip } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
 interface Props {
   onSend: (text: string) => void;
+  onUpload: (file: File) => void;
   disabled: boolean;
 }
 
-export default function Composer({ onSend, disabled }: Props) {
+export default function Composer({ onSend, onUpload, disabled }: Props) {
   const [text, setText] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
   const canSend = text.trim() !== "" && !disabled;
 
   function handleSubmit(e: FormEvent) {
@@ -17,14 +19,22 @@ export default function Composer({ onSend, disabled }: Props) {
     setText("");
   }
 
+  function handleFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // cho phép chọn lại cùng file
+    if (file) onUpload(file);
+  }
+
   return (
     <div className="px-5 pt-2 pb-5 sm:px-8 sm:pb-7">
       <form onSubmit={handleSubmit} className="flex items-center gap-2 rounded-full bg-white p-2 shadow-soft ring-1 ring-black/5">
+        <input ref={fileRef} type="file" accept="application/pdf,.pdf" onChange={handleFile} hidden />
         <button
           type="button"
-          disabled
-          title="Upload tài liệu (sắp có)"
-          className="grid size-11 shrink-0 place-items-center rounded-full text-muted disabled:opacity-50"
+          onClick={() => fileRef.current?.click()}
+          title="Tải lên tài liệu PDF"
+          aria-label="Tải lên tài liệu PDF"
+          className="grid size-11 shrink-0 place-items-center rounded-full text-muted transition hover:text-brand-600"
         >
           <Paperclip className="size-5" />
         </button>

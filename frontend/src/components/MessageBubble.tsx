@@ -27,6 +27,16 @@ export default function MessageBubble({ message }: { message: Message }) {
           }`}
         >
           {message.content}
+          {message.link && (
+            <a
+              href={message.link.href}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2 block font-semibold text-brand-600 hover:underline"
+            >
+              {message.link.label}
+            </a>
+          )}
         </div>
         <span className="mt-1.5 text-xs text-muted">{message.time}</span>
       </div>

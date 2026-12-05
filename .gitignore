@@ -4,3 +4,6 @@ venv/
 .vscode/
 frontend/dist/
 frontend/node_modules
+benchmark/
+backend/storage/
+annual_document/
