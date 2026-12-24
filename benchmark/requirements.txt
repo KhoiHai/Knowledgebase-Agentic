@@ -1,0 +1,13 @@
+# Same versions as backend/requirements.txt where they overlap
+pymupdf==2.2
+python-docx==1.2.0
+openpyxl==3.1.5
+# ssot/ (initial SSOT parsing): parquet output
+pyarrow>=17
+# ssot/schema (steps 7-10): grouping, keys, SQL database
+pandas
+duckdb>=1.1
+# tests
+pytest
+# Optional, heavy (PyTorch): only for `run_pdf.py --docling`
+#   pip install docling==2.155.0

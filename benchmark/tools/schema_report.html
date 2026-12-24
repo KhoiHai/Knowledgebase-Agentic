@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schema quan hệ SSOT</title>
+<meta name="claude:search" content="Sơ đồ schema quan hệ của 20 bộ dữ liệu bán hàng mô phỏng: mỗi bảng là một thẻ với các cột, khoá chính và khoá ngoại, mũi tên nối các bảng ghi tỉ lệ dòng khớp. Chọn từng business để xem sơ đồ ER, danh sách kết nối, ghi chú gom bảng và các kiểm tra tự động. Giống một ER diagram kèm báo cáo chất lượng dữ liệu.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=Sofia+Sans+Condensed:wght@800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#120d0b);--ink:light-dark(#141110,#f3ece8);--mute:light-dark(#625b57,#b5aaa4);--line:light-dark(#dcd6d2,#3b302b);--acc:#ff4a1c;--card:light-dark(#ffffff,#1b1411);--soft:light-dark(#f4f1ef,#211915)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5.2vw,56px);max-width:18ch}
+h2{font-size:clamp(26px,3vw,34px);margin-bottom:12px}
+p{margin:0 0 10px;max-width:70ch}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.hero{background:var(--acc);color:#140c09}
+.hero p{color:#2b130b}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px 28px;margin-top:28px}
+.fig .big{font-size:clamp(34px,4.4vw,50px)}
+.fig span{display:block;font-size:14px;line-height:1.3;max-width:20ch}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin-top:30px}
+.pick button{font:600 15px/1 "Instrument Sans",sans-serif;min-height:44px;min-width:52px;padding:0 12px;border:2px solid #140c09;background:transparent;color:#140c09;border-radius:6px;cursor:pointer}
+.pick button[aria-pressed=true]{background:#140c09;color:var(--acc)}
+.pick button.warn::after{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#fff;margin-left:6px;vertical-align:middle}
+button:focus-visible,a:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.hero button:focus-visible{outline-color:#140c09}
+.erhead{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 24px}
+.erhead p{color:var(--mute)}
+.scroll{overflow-x:auto}
+.er{border-top:2px solid var(--ink);border-bottom:2px solid var(--ink);padding:10px 0;margin-top:8px}
+svg text{fill:currentColor;font-family:"Instrument Sans",sans-serif}
+.card .box{fill:var(--card);stroke:var(--ink);stroke-width:1.5}
+.card .hd{fill:var(--ink)}
+.card .tn{fill:var(--bg);font-weight:600;font-size:14px}
+.card .tm{fill:var(--bg);font-size:12px;opacity:.8}
+.card .cn{font-size:12.5px}
+.card .ct{font-size:11.5px;fill:var(--mute)}
+.card .k{font-size:10.5px;font-weight:600}
+.card .kf{fill:var(--acc)}
+.card{cursor:pointer}
+.card.sel .box{stroke:var(--acc);stroke-width:3}
+.e{fill:none;stroke:var(--ink);stroke-width:1.6}
+.e.part{stroke:var(--acc);stroke-width:2.2}
+.e.dash{stroke-dasharray:5 4}
+.lab rect{fill:var(--bg);stroke:var(--ink);stroke-width:1}
+.lab text{font-size:11.5px;font-weight:600}
+.lab.part rect{fill:var(--acc);stroke:var(--acc)}
+.lab.part text{fill:#140c09}
+.dim{opacity:.18}
+.key{display:flex;flex-wrap:wrap;gap:6px 22px;color:var(--mute);font-size:14px;margin-top:10px}
+.key i{display:inline-block;width:26px;height:0;border-top:2px solid var(--ink);vertical-align:middle;margin-right:6px}
+.key i.p{border-color:var(--acc);border-width:3px}
+.key i.d{border-top-style:dashed}
+.two{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:28px 48px}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.rel{padding:12px 0;border-bottom:1px solid var(--line)}
+.rel b{font-weight:600;overflow-wrap:anywhere}
+.rel .row{display:flex;align-items:center;gap:12px;margin-top:6px}
+.bar{flex:1;height:10px;background:var(--soft);border-radius:2px;overflow:hidden}
+.bar div{height:100%;background:var(--ink)}
+.bar.part div{background:var(--acc)}
+.pct{font-family:"Sofia Sans Condensed",sans-serif;font-weight:800;font-size:22px;min-width:76px;text-align:right}
+.pct.part{color:var(--acc)}
+.meta{color:var(--mute);font-size:14px;margin-top:4px}
+.tag{display:inline-block;font-size:13px;border:1px solid var(--line);border-radius:4px;padding:1px 7px;margin:2px 6px 2px 0;color:var(--ink)}
+.tag.acc{border-color:var(--acc);color:var(--acc)}
+.detail{background:var(--soft);padding:18px 20px;border-radius:6px}
+.detail ul{padding-left:18px;margin:8px 0 0}
+.detail li{margin-bottom:6px;overflow-wrap:anywhere;font-size:15px}
+.checks li{overflow-wrap:anywhere}
+.ok{color:var(--mute)}
+.bad{color:var(--acc);font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:14px}
+td code{font-size:13px;color:var(--mute)}
+.ov{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto;gap:0 16px;align-items:center}
+.ov>*{padding:8px 0;border-bottom:1px solid var(--line)}
+.ov .h{color:var(--mute);font-size:14px}
+.ov button{font:600 15px "Instrument Sans",sans-serif;background:none;border:0;color:var(--ink);padding:0;min-height:32px;cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:3px}
+.ov .bar{height:14px}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+details{margin-top:10px}
+summary{cursor:pointer;min-height:32px}
+footer{color:var(--mute);font-size:14px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 18px}
+.tabs button{font:600 14px/1 "Instrument Sans",sans-serif;min-height:36px;padding:0 12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:6px;cursor:pointer}
+.tabs button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.prof{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.pc{border:1px solid var(--line);border-radius:6px;padding:12px 14px 14px;background:var(--card)}
+.pc h3{font-size:15px;font-weight:600;margin:0;overflow-wrap:anywhere}
+.pc .meta{margin:2px 0 10px}
+.pc .desc{font-size:13px;color:var(--mute);border-left:3px solid var(--acc);padding-left:8px;margin:-4px 0 10px}
+.tv{display:grid;grid-template-columns:minmax(0,1fr) 70px auto;gap:4px 8px;align-items:center;font-size:13px}
+.tv span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv .b{height:8px;background:var(--soft);border-radius:2px;overflow:hidden}
+.tv .b div{height:100%;background:var(--ink);border-radius:0 2px 2px 0}
+.tv .n{text-align:right;color:var(--mute);font-variant-numeric:tabular-nums}
+.mini{display:block;width:100%;height:64px;color:var(--ink)}
+.mini rect{fill:currentColor}
+.mini rect.h{fill:transparent}
+.mini g:hover rect:not(.h){fill:var(--acc)}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums;margin-top:2px}
+.rows{font-size:13px;margin-top:18px}
+.rows td,.rows th{white-space:nowrap;padding-right:16px}
+.rows td.nul{color:var(--mute)}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:5px 9px;border-radius:4px;z-index:9;display:none;max-width:280px}
+.ctx{display:grid;gap:12px}
+.cx{border-top:2px solid var(--ink);padding:12px 0 4px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:8px 32px}
+@media(max-width:860px){.cx{grid-template-columns:minmax(0,1fr)}}
+.cx h3{font-size:16px;font-weight:600;margin:0 0 4px;overflow-wrap:anywhere}
+.cx table{font-size:13px}
+.cx td,.cx th{padding:5px 10px 5px 0}
+.arrow{color:var(--mute)}
+.gl{background:var(--soft);border-radius:6px;padding:14px 18px;margin-bottom:18px}
+.gl li{font-size:14px;margin-bottom:4px;overflow-wrap:anywhere}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}.ov{grid-template-columns:auto minmax(0,1fr) auto}.ov .hide{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band hero">
+ <div class="in">
+  <p>SSOT benchmark · bước 7–10: gom bảng, diễn giải ngữ cảnh, suy luận schema, nạp SQL · 20 business</p>
+  <h1>{{EXACT}}/{{RELS}} kết nối giữa các bảng khớp trọn vẹn, {{MATCH}}% dòng tìm thấy khoá</h1>
+  <div class="figs">
+   <div class="fig"><div class="big">{{ROWS}}</div><span>dòng nguồn từ xlsx, csv, pdf, docx</span></div>
+   <div class="fig"><div class="big">{{TABLES}}</div><span>bảng sau khi gom và chuẩn hoá</span></div>
+   <div class="fig"><div class="big">{{RELS}}</div><span>khoá ngoại tìm được</span></div>
+   <div class="fig"><div class="big">{{MATCH}}%</div><span>tỉ lệ dòng khớp khoá cha (độ chính xác kết nối)</span></div>
+   <div class="fig"><div class="big">{{CHECKS}}</div><span>kiểm tra tự động đạt</span></div>
+   <div class="fig"><div class="big">{{SPOT}}</div><span>câu hỏi benchmark trả lời đúng bằng SQL</span></div>
+   <div class="fig"><div class="big">{{CTX}}</div><span>cột ngữ cảnh (sheet, tiêu đề, thư mục) diễn giải chắc chắn</span></div>
+   <div class="fig"><div class="big">{{PERIOD}}</div><span>dòng có ngày nằm đúng kỳ ghi trên sheet / tiêu đề / thư mục</span></div>
+  </div>
+  <div class="pick" id="pick" role="group" aria-label="Chọn business"></div>
+ </div>
+</header>
+
+<section class="band">
+ <div class="in">
+  <div class="erhead"><h2 id="bt">Sơ đồ</h2><p id="bs"></p></div>
+  <div class="scroll er"><svg id="er" role="img" aria-label="Sơ đồ quan hệ giữa các bảng"></svg></div>
+  <div class="key"><span><i></i>khớp 100%, DB kiểm tra khoá</span><span><i class="p"></i>khớp một phần: có giá trị mồ côi</span><span><i class="d"></i>không enforce (vòng khoá) hoặc chỉ là ứng viên</span><span>Bấm một bảng để xem nguồn gốc của nó.</span></div>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="in two">
+  <div>
+   <h2>Kết nối và tỉ lệ khớp</h2>
+   <p class="meta">Tỉ lệ khớp = số dòng của bảng con có giá trị tìm thấy trong khoá bảng cha / số dòng có giá trị.</p>
+   <div id="rels"></div>
+  </div>
+  <div>
+   <h2>Bảng đã chọn</h2>
+   <div class="detail" id="detail"></div>
+   <h2 style="margin-top:28px">Kiểm tra tự động</h2>
+   <div id="checks"></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="in">
+  <h2 id="dt">Giá trị trong bảng</h2>
+  <p class="meta">Mỗi thẻ là một cột của bảng đã nạp: tỉ lệ có giá trị, số giá trị khác nhau, rồi các giá trị hay gặp nhất (chữ), phân bố (số) hoặc số dòng theo tháng (ngày). Rê chuột lên cột biểu đồ để xem số.</p>
+  <div class="tabs" id="dtabs" role="group" aria-label="Chọn bảng"></div>
+  <div class="prof" id="prof"></div>
+  <details open><summary>Dòng mẫu (rải đều trong bảng)</summary><div class="scroll"><table class="rows" id="rows"></table></div></details>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="in">
+  <h2>Ngữ cảnh: sheet, tiêu đề, thư mục</h2>
+  <p class="meta">Tầng 2 (bước 7b) đọc những gì tên sheet, dòng tiêu đề và thư mục nói về các dòng. Chỉ làm khi chắc chắn: kỳ thời gian được đối chiếu với cột ngày, thực thể được đối chiếu với giá trị ở bảng khác. Không chắc thì giữ nguyên và đánh dấu.</p>
+  <div id="gloss"></div>
+  <div class="ctx" id="ctx"></div>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="in">
+  <h2>Hỏi thử warehouse bằng SQL</h2>
+  <p class="meta">Câu hỏi lấy từ questions.jsonl, SQL viết tay trên các bảng đã chuẩn hoá (join đơn → dòng → khách/sản phẩm), so với answers.jsonl.</p>
+  <div class="scroll"><table class="stack" id="spot"><thead><tr><th>Câu</th><th>Câu hỏi</th><th>Kết quả SQL</th><th>Đáp án</th><th></th></tr></thead><tbody></tbody></table></div>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="in">
+  <h2>So sánh 20 business</h2>
+  <div class="ov" id="ov"></div>
+ </div>
+</section>
+
+<footer class="band" style="padding-top:0">
+ <div class="in">
+  <p>Không có schema chuẩn để so, nên độ chính xác ở đây là bằng chứng từ chính dữ liệu: khoá ngoại đúng khi giá trị của nó có trong khoá bảng cha; tách bảng đúng khi join lại ra đúng từng giá trị; DuckDB từ chối nạp nếu khoá chính hoặc khoá ngoại sai. Nguồn: storage/business_*/schema/graph.json, sinh bởi tools/build_schema_report.py.</p>
+ </div>
+</footer>
+
+<div id="tip" role="tooltip"></div>
+<script type="application/json" id="data">{{DATA}}</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const B = D.businesses;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct = x => (x * 100).toFixed(x < 1 ? 1 : 0).replace('.', ',') + '%';
+const fmt = n => Number(n).toLocaleString('vi-VN');
+const short = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+const VI = [[/(\d+) source table\(s\), (\d+) file\(s\)/, '$1 bảng nguồn, $2 file'], [/columns matched: /, 'cột khớp: '],
+  [/from the path: /, 'từ đường dẫn: '], [/ of (\d+) file\(s\)/g, ' của $1 file'], [/moved to /g, 'chuyển sang '], [/split from /, 'tách từ '],
+  [/ determines /, ' xác định '], [/merged '([^']+)' \(([a-z]+)\) into it: /, "gộp '$1' vào: "], [/(\d+) new key\(s\)/, '$1 khoá mới'],
+  [/older version /, 'bản cũ '], [/ superseded by /, ' thay bằng '], [/(\d+) row\(s\) repeated in another file dropped/, 'bỏ $1 dòng trùng ở bảng khác cấu trúc'],
+  [/scale of '([^']+)' differs x(\d+) between files \(e\.g\. '([^']+)'\): unit to check/, "cột '$1' lệch ×$2 giữa các file (vd. '$3'): cần kiểm tra đơn vị"],
+  [/\((\d+) rows\)/, '($1 dòng)']];
+const vi = n => VI.reduce((s, [a, b]) => s.replace(a, b), n);
+const ORIGIN = {file: 'từ 1 file', union: 'gom nhiều file', split: 'tách ra', merge: 'tách ra rồi gộp'};
+let cur = B[0], sel = null;
+
+const W = 228, ROW = 19, HEAD = 42, GX = 116, GY = 26, PAD = 24;
+
+function layout(b) {
+  const by = Object.fromEntries(b.tables.map(t => [t.name, t]));
+  const out = {};
+  b.tables.forEach(t => out[t.name] = []);
+  b.rels.forEach(r => { if (r.t !== r.rt && by[r.rt]) out[r.t].push(r.rt); });
+  const memo = {}, seen = new Set();
+  const depth = n => {
+    if (n in memo) return memo[n];
+    if (seen.has(n)) return 0;
+    seen.add(n);
+    const d = Math.max(0, ...out[n].map(m => depth(m) + 1));
+    seen.delete(n);
+    return memo[n] = d;
+  };
+  const linked = new Set(b.rels.flatMap(r => [r.t, r.rt]));
+  const maxD = Math.max(0, ...b.tables.map(t => depth(t.name)));
+  const cols = Array.from({length: maxD + 1}, () => []);
+  b.tables.forEach(t => cols[maxD - depth(t.name)].push(t));
+  const pos = {};
+  cols.forEach((col, ci) => {
+    if (ci > 0) {
+      const bary = t => {
+        const ys = b.rels.filter(r => r.rt === t.name && pos[r.t]).map(r => pos[r.t].y);
+        return ys.length ? ys.reduce((a, c) => a + c, 0) / ys.length : 1e9;
+      };
+      col.sort((a, c) => (linked.has(c.name) - linked.has(a.name)) || bary(a) - bary(c));
+    }
+    let y = PAD;
+    col.forEach(t => {
+      const h = HEAD + t.cols.length * ROW + 8;
+      pos[t.name] = {x: PAD + ci * (W + GX), y, h, ci};
+      y += h + GY;
+    });
+  });
+  const width = PAD * 2 + cols.length * W + (cols.length - 1) * GX;
+  const height = Math.max(...Object.values(pos).map(p => p.y + p.h)) + PAD;
+  return {pos, width, height, by};
+}
+
+function colY(L, t, c) {
+  const i = L.by[t].cols.findIndex(x => x[0] === c);
+  return L.pos[t].y + HEAD + Math.max(i, 0) * ROW + ROW / 2 + 4;
+}
+
+function drawER() {
+  const b = cur, L = layout(b), svg = $('er');
+  svg.setAttribute('viewBox', `0 0 ${L.width} ${L.height}`);
+  svg.setAttribute('width', L.width);
+  svg.setAttribute('height', L.height);
+  const cards = b.tables.map(t => {
+    const p = L.pos[t.name];
+    const meta = `${fmt(t.rows)} dòng · ${ORIGIN[t.origin] || t.origin}${t.files > 1 ? ' · ' + t.files + ' file' : ''}`;
+    const rows = t.cols.map((c, i) => {
+      const y = HEAD + i * ROW + 14;
+      const pk = c[2].includes('p'), fk = c[2].includes('f');
+      const k = pk || fk ? `<text class="k${fk ? ' kf' : ''}" x="7" y="${y}">${pk && fk ? 'P·F' : pk ? 'PK' : 'FK'}</text>` : '';
+      return `${k}<text class="cn" x="32" y="${y}">${esc(short(c[0], 24))}</text><text class="ct" x="${W - 8}" y="${y}" text-anchor="end">${esc(c[1])}</text>`;
+    }).join('');
+    return `<g class="card${sel === t.name ? ' sel' : ''}" data-t="${esc(t.name)}" transform="translate(${p.x},${p.y})" tabindex="0" role="button" aria-label="Bảng ${esc(t.name)}">
+      <rect class="box" width="${W}" height="${p.h}" rx="5"/><rect class="hd" width="${W}" height="${HEAD - 4}" rx="5"/>
+      <text class="tn" x="10" y="17">${esc(short(t.name, 28))}</text><text class="tm" x="10" y="32">${esc(meta)}</text>${rows}</g>`;
+  }).join('');
+  const edges = b.rels.map((r, i) => {
+    if (!L.pos[r.t] || !L.pos[r.rt]) return '';
+    const a = L.pos[r.t], z = L.pos[r.rt];
+    const y1 = colY(L, r.t, r.c), y2 = colY(L, r.rt, r.rc);
+    let x1, x2, c1, c2;
+    if (z.ci > a.ci) { x1 = a.x + W; x2 = z.x; const d = (x2 - x1) / 2; c1 = x1 + d; c2 = x2 - d; }
+    else if (z.ci < a.ci) { x1 = a.x; x2 = z.x + W; const d = (x1 - x2) / 2; c1 = x1 - d; c2 = x2 + d; }
+    else { x1 = a.x + W; x2 = z.x + W; c1 = x1 + 70; c2 = x2 + 70; }
+    const mx = x1 + (c1 >= x1 ? 34 : -34), my = y1;          // beside the FK column, in the gutter
+    const part = r.rm < 1, dash = !r.en;
+    const on = sel && (r.t === sel || r.rt === sel), dim = sel && !on;
+    const label = pct(r.rm);
+    const lw = label.length * 7 + 12;
+    return `<g class="${dim ? 'dim' : ''}"><path class="e${part ? ' part' : ''}${dash ? ' dash' : ''}" d="M${x1},${y1} C${c1},${y1} ${c2},${y2} ${x2},${y2}" marker-end="url(#${part ? 'ap' : 'a'})"/>
+      <g class="lab${part ? ' part' : ''}" transform="translate(${mx - lw / 2},${my - 10})"><rect width="${lw}" height="20" rx="10"/><text x="${lw / 2}" y="14" text-anchor="middle">${label}</text></g></g>`;
+  }).join('');
+  const defs = `<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker><marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff4a1c"/></marker></defs>`;
+  svg.innerHTML = defs + cards + edges;
+  svg.setAttribute('aria-label', `Sơ đồ ${b.id}: ${b.tables.length} bảng, ${b.rels.length} khoá ngoại`);
+}
+
+function drawRels() {
+  const b = cur;
+  if (!b.rels.length) { $('rels').innerHTML = '<p class="meta">Không có khoá ngoại: business này chỉ có một bảng (mỗi đơn một dòng, sản phẩm gộp trong một ô).</p>'; return; }
+  const rels = [...b.rels].sort((x, y) => x.rm - y.rm);
+  $('rels').innerHTML = rels.map(r => {
+    const part = r.rm < 1;
+    const status = r.en ? '<span class="tag">FK trong DB</span>' : r.ok ? '<span class="tag">khớp 100%, không enforce: vòng khoá</span>' : '<span class="tag acc">ứng viên, cần review</span>';
+    const orph = r.orph.length ? `<div class="meta">Giá trị mồ côi: ${r.orph.map(o => `<span class="tag acc">${esc(o)}</span>`).join('')}</div>` : '';
+    return `<div class="rel"><b>${esc(r.t)}.${esc(r.c)}</b> → <b>${esc(r.rt)}.${esc(r.rc)}</b>
+      <div class="row"><div class="bar${part ? ' part' : ''}"><div style="width:${(r.rm * 100).toFixed(2)}%"></div></div><span class="pct${part ? ' part' : ''}">${pct(r.rm)}</span></div>
+      <div class="meta">${fmt(Math.round(r.rm * r.n))}/${fmt(r.n)} dòng · ${pct(r.vm)} giá trị khác nhau tìm thấy · ${status}</div>${orph}</div>`;
+  }).join('');
+}
+
+function drawDetail() {
+  const t = cur.tables.find(x => x.name === sel) || cur.tables[0];
+  const fks = cur.rels.filter(r => r.t === t.name), refs = cur.rels.filter(r => r.rt === t.name);
+  $('detail').innerHTML = `<div class="big" style="font-size:28px;overflow-wrap:anywhere">${esc(t.name)}</div>
+    <div class="meta">${fmt(t.rows)} dòng · ${t.cols.length} cột · khoá chính (${t.pk.map(esc).join(', ')})${t.surrogate ? ' thay thế' : ''}</div>
+    <div style="margin-top:8px"><span class="tag">${ORIGIN[t.origin] || esc(t.origin)}</span>${t.parent ? `<span class="tag">từ ${esc(t.parent)}</span>` : ''}<span class="tag">${t.files} file nguồn</span>${fks.length ? `<span class="tag">trỏ tới ${fks.length} bảng</span>` : ''}${refs.length ? `<span class="tag">được ${refs.length} kết nối trỏ tới</span>` : ''}</div>
+    ${t.desc ? `<p class="meta" style="margin-top:10px">Theo file mô tả: ${esc(t.desc)}</p>` : ''}
+    ${t.notes.length ? `<ul>${t.notes.map(n => `<li>${esc(vi(n))}</li>`).join('')}</ul>` : ''}`;
+}
+
+function drawChecks() {
+  const c = cur.checks, bad = c.filter(x => !x.ok);
+  const li = x => `<li class="${x.ok ? 'ok' : 'bad'}">${x.ok ? 'Đạt' : 'Lỗi'}: ${esc(x.t === '*' ? '' : x.t + ': ')}${esc(x.c)}${x.d ? ' (' + esc(x.d) + ')' : ''}</li>`;
+  $('checks').innerHTML = `<p><span class="big" style="font-size:30px">${c.length - bad.length}/${c.length}</span> đạt</p>
+    ${bad.length ? `<ul class="checks">${bad.map(li).join('')}</ul>` : ''}
+    <details><summary>Xem tất cả kiểm tra</summary><ul class="checks">${c.map(li).join('')}</ul></details>`;
+}
+
+const TYPE = {text: 'chữ', int: 'số nguyên', float: 'số thực', date: 'ngày', datetime: 'ngày giờ', bool: 'đúng/sai'};
+const tipAttr = s => ` data-tip="${esc(s)}"`;
+
+function bars(values, labels) {
+  const n = values.length, max = Math.max(...values, 1), w = 100 / n;
+  return `<svg class="mini" viewBox="0 0 100 64" preserveAspectRatio="none" aria-hidden="true">${values.map((v, i) => {
+    const h = v ? Math.max(2, 60 * v / max) : 0;
+    return `<g${tipAttr(labels[i] + ': ' + fmt(v) + ' dòng')}><rect class="h" x="${i * w}" y="0" width="${w}" height="64"/><rect x="${(i * w + 0.4).toFixed(2)}" y="${(64 - h).toFixed(2)}" width="${Math.max(w - 0.8, 0.4).toFixed(2)}" height="${h.toFixed(2)}" rx="0.6"/></g>`;
+  }).join('')}</svg>`;
+}
+
+function chart(p, kind) {
+  if (p.top) {
+    const total = p.top.reduce((a, [, n]) => a + n, 0) + p.other;
+    return `<div class="tv">${p.top.map(([v, n]) => `<span title="${esc(v)}">${esc(v)}</span><div class="b"><div style="width:${(100 * n / total).toFixed(1)}%"></div></div><span class="n">${fmt(n)}</span>`).join('')}
+      ${p.other ? `<span class="meta" style="margin:0">khác (${fmt(p.distinct - p.top.length)} giá trị)</span><div class="b"><div style="width:${(100 * p.other / total).toFixed(1)}%"></div></div><span class="n">${fmt(p.other)}</span>` : ''}</div>`;
+  }
+  if (p.unique) return `<div class="meta" style="margin:0">Mỗi dòng một giá trị riêng, ví dụ:</div><div>${p.examples.map(x => `<span class="tag">${esc(x)}</span>`).join('')}</div>`;
+  if (p.hist) {
+    const step = (p.hi - p.lo) / p.hist.length;
+    const lab = p.hist.map((_, i) => `${fmt(Math.round(p.lo + i * step))}–${fmt(Math.round(p.lo + (i + 1) * step))}`);
+    return bars(p.hist, lab) + `<div class="axis"><span>${esc(p.min)}</span><span>trung vị ${esc(p.med)}</span><span>${esc(p.max)}</span></div>`;
+  }
+  if (p.months) {
+    const m = p.months;
+    return bars(m.map(x => x[1]), m.map(x => x[0])) + `<div class="axis"><span>${esc(m[0][0])}</span>${m.length > 2 ? `<span>${m.length} ${m[0][0].length > 4 ? 'tháng' : 'năm'}</span>` : ''}<span>${esc(m[m.length - 1][0])}</span></div>`;
+  }
+  if (p.min != null) return `<div class="axis"><span>${esc(p.min)}</span><span>${esc(p.max)}</span></div>`;
+  return '<div class="meta">Không có giá trị.</div>';
+}
+
+function drawData() {
+  const t = cur.tables.find(x => x.name === sel) || cur.tables[0];
+  $('dt').textContent = `Giá trị trong bảng ${t.name}`;
+  $('dtabs').innerHTML = cur.tables.map(x => `<button type="button" data-t="${esc(x.name)}" aria-pressed="${x.name === t.name}">${esc(x.name)} <span style="opacity:.6">${fmt(x.rows)}</span></button>`).join('');
+  const flag = Object.fromEntries(t.cols.map(([n, ty, f]) => [n, [ty, f]]));
+  $('prof').innerHTML = t.scols.map(c => {
+    const p = t.prof[c], [ty, f] = flag[c] || ['text', ''];
+    const keys = (f.includes('p') ? '<span class="tag">khoá chính</span>' : '') + (f.includes('f') ? '<span class="tag acc">khoá ngoại</span>' : '');
+    return `<div class="pc"><h3>${esc(c)}</h3>
+      <div class="meta">${TYPE[ty] || esc(ty)} · ${pct(p.filled)} có giá trị · ${fmt(p.distinct)} giá trị khác nhau ${keys}</div>
+      ${t.cdesc[c] ? `<div class="desc">${esc(t.cdesc[c])}</div>` : ''}${chart(p, ty)}</div>`;
+  }).join('');
+  $('rows').innerHTML = `<thead><tr>${t.scols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.sample.map(r => `<tr>${r.map(v => v == null ? '<td class="nul">–</td>' : `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+}
+
+const SRC = {_sheet: 'tên sheet', _title: 'dòng tiêu đề', _path_folder: 'thư mục', _path_month: 'tháng trong đường dẫn', _path_date: 'ngày trong tên file', _path_quarter: 'quý trong đường dẫn'};
+const WHY = [[/^empty$/, 'Trống: không có thông tin.'], [/^the same on every row$/, 'Giống nhau ở mọi dòng: chỉ là nguồn gốc, đã có trong _source.'],
+  [/^one value per file: the file says it$/, 'Mỗi file một giá trị: tên file đã nói điều này.'],
+  [/every '([^']+)' lies in the period of its [a-z_]+ \((\d+)\/(\d+) rows\)/, "Mọi giá trị '$1' nằm đúng kỳ ghi ở đây ($2/$3 dòng): cột ngày đã đủ, bỏ."],
+  [/(\d+) row\(s\) dated outside the period of their [a-z_]+: kept for review/, '$1 dòng có ngày ngoài kỳ: giữ lại để xem xét.'],
+  [/no date column: the period of each [a-z_]+ becomes '([^']+)'/, "Bảng không có cột ngày: kỳ của mỗi dòng thành cột '$1'."],
+  [/'([^']+)' was the day of the month: with the month of the folder it is a date/, "'$1' chỉ là ngày trong tháng (1–31): ghép với tháng của thư mục thành ngày đầy đủ."],
+  [/the date in the file name/, 'Ngày lấy từ tên file.'],
+  [/says the same as '([^']+)' on every row/, "Tương ứng 1–1 với cột '$1' ở mọi dòng: trùng thông tin, bỏ."],
+  [/every value is a value of '([^']+)' elsewhere in the data: its name and spelling/, "Mọi giá trị đều có trong cột '$1' ở bảng khác: lấy tên cột và cách viết có dấu từ đó."],
+  [/prefix '([^']+)' = ([^;|]+)/, "Tiền tố '$1' = $2"], [/; accents not found in the data for (\d+) value\(s\), kept as written/, '; chưa tìm thấy cách viết có dấu cho $1 giá trị trong dữ liệu, giữ như tên thư mục.'],
+  [/no period, no matching column, no known prefix: kept as it is/, 'Không phải kỳ thời gian, không khớp cột nào, không có tiền tố quen: giữ nguyên.'],
+  [/ \| description: /, ' · Theo file mô tả: ']];
+const why = s => WHY.reduce((x, [a, b]) => x.replace(a, b), s);
+const ACT = d => d.a === 'dropped' ? (d.k === 'lineage' ? 'bỏ, giữ trong nguồn gốc' : d.k === 'period' ? 'đã kiểm tra, bỏ' : `bỏ, trùng với '${d.r}'`)
+  : d.a === 'typed' ? `thành cột '${d.r}'` : d.a === 'linked' ? `thành cột '${d.r}' (nối dữ liệu)` : d.a === 'named' ? `thành cột '${d.r}' (theo tiền tố)` : 'giữ nguyên';
+
+function drawCtx() {
+  const g = cur.glossary, used = cur.tables.filter(t => t.desc).length + cur.tables.reduce((a, t) => a + Object.keys(t.cdesc).length, 0);
+  $('gloss').innerHTML = g ? `<div class="gl"><b>File mô tả đi kèm: ${g.sources.map(esc).join(', ')}</b>
+    <div class="meta">${g.entries.length} mục · gắn vào ${used} mô tả bảng/cột (COMMENT trong DuckDB) · ghi chú nghiệp vụ:</div>
+    <ul>${g.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>` : '<p class="meta">Business này không có file mô tả (README.md, MoTa.md, HuongDan…): bước 7b chỉ dựa vào dữ liệu.</p>';
+  if (!cur.ctx.length) { $('ctx').innerHTML = '<p class="meta">Không có cột ngữ cảnh: mọi thông tin đã nằm trong các cột dữ liệu.</p>'; return; }
+  $('ctx').innerHTML = cur.ctx.map(d => `<div class="cx"><div>
+      <h3>${esc(d.t)} · ${esc(SRC[d.c] || d.c)}</h3>
+      <div><span class="tag${d.sure ? '' : ' acc'}">${d.sure ? 'chắc chắn' : 'chưa chắc'}</span><span class="tag">${esc(ACT(d))}</span></div>
+      <p class="meta">${esc(why(d.why))}</p></div>
+      <div class="scroll"><table><thead><tr><th>Giá trị gốc</th><th></th><th>Diễn giải</th><th class="num">Dòng</th></tr></thead><tbody>
+      ${d.v.map(([a, b, n]) => `<tr><td>${esc(a)}</td><td class="arrow">→</td><td>${b == null ? '<span class="meta">(bỏ)</span>' : esc(b)}</td><td class="num">${fmt(n)}</td></tr>`).join('')}</tbody></table></div></div>`).join('');
+}
+
+const tip = $('tip');
+document.addEventListener('mouseover', e => { const g = e.target.closest('[data-tip]'); if (g) { tip.textContent = g.dataset.tip; tip.style.display = 'block'; } });
+document.addEventListener('mousemove', e => { if (tip.style.display === 'block') { tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = (e.clientY + 16) + 'px'; } });
+document.addEventListener('mouseout', e => { if (e.target.closest('[data-tip]')) tip.style.display = 'none'; });
+$('dtabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { sel = b.dataset.t; drawER(); drawDetail(); drawData(); } });
+
+function select(b, keepTable) {
+  cur = b;
+  if (!keepTable) sel = null;
+  $('bt').textContent = b.id.replace('business_', 'Business ');
+  const s = b.summary;
+  $('bs').textContent = `${fmt(s.rows_in)} dòng nguồn → ${s.tables} bảng · ${s.relations} khoá ngoại` +
+    (s.row_match != null ? ` · ${pct(s.row_match)} dòng khớp` : '') +
+    (s.superseded ? ` · bỏ ${fmt(s.superseded)} dòng bản cũ` : '') + (s.deduplicated ? ` · bỏ ${fmt(s.deduplicated)} dòng trùng` : '');
+  document.querySelectorAll('#pick button').forEach(x => x.setAttribute('aria-pressed', x.dataset.b === b.id));
+  drawER(); drawRels(); drawDetail(); drawChecks(); drawData(); drawCtx();
+}
+
+function fromHash() {
+  const m = location.hash.match(/^#business-(\d+)$/);
+  const b = m && B.find(x => x.id === 'business_' + m[1]);
+  select(b || B.find(x => x.id === 'business_18') || B[0]);
+}
+
+$('pick').innerHTML = B.map(b => {
+  const warn = b.rels.some(r => r.rm < 1);
+  return `<button type="button" data-b="${esc(b.id)}" class="${warn ? 'warn' : ''}" aria-pressed="false" title="${warn ? 'Có kết nối khớp một phần' : ''}">${esc(b.id.slice(-2))}</button>`;
+}).join('');
+$('pick').addEventListener('click', e => {
+  const btn = e.target.closest('button');
+  if (btn) location.hash = 'business-' + btn.dataset.b.slice(-2);
+});
+
+const pickTable = e => {
+  const g = e.target.closest('.card');
+  if (!g) return;
+  sel = sel === g.dataset.t ? null : g.dataset.t;
+  drawER(); drawDetail(); drawData();
+};
+$('er').addEventListener('click', pickTable);
+$('er').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickTable(e); } });
+
+$('spot').tBodies[0].innerHTML = D.spot.map(s => `<tr><td>${esc(s.id)}</td><td>${esc(s.q)}<details><summary>SQL</summary><code>${esc(s.sql)}</code></details></td><td>${esc(s.got)}</td><td>${esc(s.want)}</td><td class="${s.ok ? 'ok' : 'bad'}">${s.ok ? 'Đúng' : 'Sai'}</td></tr>`).join('');
+
+const maxRows = Math.max(...B.map(b => b.summary.rows_in));
+$('ov').innerHTML = '<div class="h">Business</div><div class="h">Dòng nguồn</div><div class="h num">Bảng</div><div class="h num hide">Khoá ngoại</div><div class="h num hide">Khớp</div>' +
+  B.map(b => {
+    const s = b.summary, part = s.row_match != null && s.row_match < 1;
+    return `<div><button type="button" data-b="${esc(b.id)}">${esc(b.id.slice(-2))}</button></div>
+    <div style="display:flex;gap:10px;align-items:center"><div class="bar"><div style="width:${(100 * s.rows_in / maxRows).toFixed(1)}%"></div></div><span class="meta" style="margin:0;min-width:48px">${fmt(s.rows_in)}</span></div>
+    <div class="num">${s.tables}</div><div class="num hide">${s.relations}</div><div class="num hide ${part ? 'bad' : ''}">${s.row_match == null ? '–' : pct(s.row_match)}</div>`;
+  }).join('');
+$('ov').addEventListener('click', e => {
+  const btn = e.target.closest('button');
+  if (btn) { location.hash = 'business-' + btn.dataset.b.slice(-2); $('bt').scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); }
+});
+
+addEventListener('hashchange', fromHash);
+fromHash();
+}
+</script>
+</body>
+</html>

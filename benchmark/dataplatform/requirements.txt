@@ -1,0 +1,11 @@
+# DataPlatform demo (web app) + what benchmark/ssot and benchmark/parsing need
+fastapi
+uvicorn[standard]
+psycopg[binary]
+# ssot / parsing
+pymupdf
+python-docx
+openpyxl
+pyarrow
+pandas
+duckdb
