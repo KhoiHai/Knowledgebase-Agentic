@@ -10,7 +10,7 @@ SAMPLE_SOURCES = 5
 
 def schema_graph(business: str, tables: list[Table], edges: list[Edge], accounting: dict,
                  context: list[dict] | None = None, glossary: dict | None = None,
-                 descriptions: dict | None = None) -> dict:
+                 descriptions: dict | None = None, refine: dict | None = None) -> dict:
     context = context or []
     desc = descriptions or {"columns": {}, "tables": {}}
     fks = {(e.table, e.column): e for e in edges}
@@ -21,8 +21,9 @@ def schema_graph(business: str, tables: list[Table], edges: list[Edge], accounti
             info = {"name": c, "type": t.kinds[c], "filled": round(float(t.df[c].notna().mean()), 4) if t.rows else 0}
             if c in t.pk:
                 info["pk"] = True
-            if c in desc["columns"]:
-                info["desc"] = desc["columns"][c]
+            d = desc["columns"].get(f"{t.name}.{c}") or desc["columns"].get(c)
+            if d:
+                info["desc"] = d
             if (e := fks.get((t.name, c))) is not None:
                 info["fk"] = {"table": e.ref_table, "column": e.ref_column, "row_match": e.row_match}
             cols.append(info)
@@ -39,6 +40,8 @@ def schema_graph(business: str, tables: list[Table], edges: list[Edge], accounti
         "relations_confirmed": sum(e.confirmed for e in edges),
         "row_match": round(sum(e.row_match * e.rows for e in edges) / rows, 4) if rows else None,
     }
+    if refine is not None:
+        summary["refine"] = refine
     periods = [c for t in tables for c in t.checks if c.get("context") and "rows" in c]
     summary["context"] = {
         "columns": len(context),

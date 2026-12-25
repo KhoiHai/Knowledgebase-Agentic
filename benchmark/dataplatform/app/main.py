@@ -10,6 +10,8 @@
     GET  /api/config                                      -> last saved config (never a password)
     GET  /api/jobs/latest, /api/jobs/{id}                 -> progress for the Detail area (polled)
     GET  /api/jobs/{id}/file?path=...                     -> how one file was parsed
+    GET  /api/search?q=...                                -> files of the Destination containing a text
+    GET  /api/raw?path=...                                -> one raw file, as stored in the Destination
 
 The page calls the API with relative paths (/api/...), so it works from any machine of the network.
 Paths of this machine (a local Source folder, the Destination folder, the folder picker) are only
@@ -17,21 +19,46 @@ accepted from this machine itself: another machine can upload a folder, and its 
 """
 from __future__ import annotations
 
+import base64
 import json
+import os
 import re
+import secrets
 import shutil
 import uuid
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
+import mimetypes
+from urllib.parse import quote
+
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import destination, explore, jobs, source
+from . import destination, explore, jobs, raw, schemadoc, search, source
 from .paths import CONFIG_FILE, RUNS_DIR, STATIC_DIR
 
 app = FastAPI(title="DataPlatform demo")
+PASSWORD = os.environ.get("DP_PASSWORD", "")      # set it before opening the app to other networks
+
+
+@app.middleware("http")
+async def _password(request: Request, call_next):
+    """With DP_PASSWORD set, every page and API asks for it (HTTP Basic: any user name)."""
+    if PASSWORD:
+        given = ""
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("basic "):
+            try:
+                given = base64.b64decode(auth[6:]).decode("utf-8", "replace").partition(":")[2]
+            except ValueError:
+                given = ""
+        if not secrets.compare_digest(given.encode(), PASSWORD.encode()):
+            return Response("Cần mật khẩu", status_code=401,
+                            headers={"WWW-Authenticate": 'Basic realm="DataPlatform", charset="UTF-8"'})
+    return await call_next(request)
 RUNS_DIR.mkdir(parents=True, exist_ok=True)
 UPLOADS = RUNS_DIR / "uploads"
 MAX_FILE = 1 << 30          # 1 GiB per uploaded file
@@ -66,7 +93,14 @@ class MkdirIn(BaseModel):
     name: str = Field(max_length=200)
 
 
+_PROXY_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded", "cf-connecting-ip")
+
+
 def _is_local(req: Request) -> bool:
+    """A person at this machine. A request through a tunnel or a reverse proxy also comes from
+    127.0.0.1: the proxy's headers show it is someone else."""
+    if any(h in req.headers for h in _PROXY_HEADERS):
+        return False
     return bool(req.client) and req.client.host in ("127.0.0.1", "::1", "localhost", "testclient")
 
 
@@ -228,6 +262,62 @@ def job_file(job_id: str, path: str) -> dict:
     if path not in job.files:
         raise HTTPException(404, "File không thuộc lượt chạy này")
     return explore.file_detail(job.dir / "storage", path)
+
+
+# ---------------------------------------------------------------- search (Document page)
+@app.get("/api/jobs/{job_id}/schema")
+def job_schema(job_id: str) -> dict:
+    """The schema as Markdown, one document per table; asked again by the page when step 8b describes."""
+    job = _job(job_id)
+    docs = schemadoc.build(job.dir / "storage")
+    stage = next((s for s in job.stages if s["key"] == "describe"), {})
+    return {"tables": [{"name": t, "markdown": md, "described": schemadoc.described(md)} for t, md in docs.items()],
+            "describe": {"status": stage.get("status"), "detail": stage.get("detail")}}
+
+
+@app.get("/api/jobs/{job_id}/schema.md")
+def job_schema_md(job_id: str) -> Response:
+    job = _job(job_id)
+    docs = schemadoc.build(job.dir / "storage")
+    if not docs:
+        raise HTTPException(404, "Lượt chạy này chưa có schema")
+    return Response(schemadoc.joined(docs, job.id), media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="schema-{job.id}.md"'})
+
+
+def _searched() -> destination.DestConfig:
+    """The Destination of the last run: the one in memory (it has the password), else the saved one."""
+    job = jobs.latest()
+    if job and job.cfg:
+        return job.cfg
+    if CONFIG_FILE.exists():
+        d = json.loads(CONFIG_FILE.read_text(encoding="utf-8")).get("destination") or {}
+        if d.get("kind") == "sqlite" and d.get("path"):
+            return destination.DestConfig(kind="sqlite", path=d["path"])
+    raise HTTPException(409, "Chưa có dữ liệu để tìm: hãy chạy một lượt nạp dữ liệu trước")
+
+
+@app.get("/api/search")
+def search_files(q: str = "", limit: int = 200) -> dict:
+    cfg = _searched()
+    try:
+        out = search.search(cfg, q[:200], max(1, min(limit, 1000)))
+    except Exception as e:                                       # noqa: BLE001 - shown on the page
+        raise HTTPException(409, f"Không đọc được Destination ({cfg.label()}): {destination._friendly(e)}") from e
+    return {**out, "destination": cfg.label()}
+
+
+@app.get("/api/raw")
+def raw_file(path: str):
+    try:
+        data, name = raw.open_raw(_searched(), path)
+    except raw.RawError as e:
+        raise HTTPException(404, str(e)) from e
+    kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    inline = kind.startswith(("text/", "image/")) or kind == "application/pdf"
+    return Response(data, media_type=kind, headers={
+        "Content-Disposition": f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(name)}",
+        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"})
 
 
 app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

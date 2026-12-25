@@ -103,8 +103,14 @@ def materialize(tables: list[Table], edges: list[Edge], graph: dict, out_dir: Pa
     if out_dir.exists():
         shutil.rmtree(out_dir)
     (out_dir / "tables").mkdir(parents=True)
+    nodes = {n["name"]: n for n in graph["tables"]}
     for t in tables:
         _with_surrogate(t)
+        node = nodes.get(t.name)
+        if node is not None and not t.pk and not any(c["name"] == SURROGATE for c in node["columns"]):
+            # graph.json was built before the surrogate existed: declare it, so that every reader of
+            # the graph (catalog, destination writers) creates the column its primary key names
+            node["columns"].insert(0, {"name": SURROGATE, "type": "int", "filled": 1.0, "pk": True})
     referenced = {}
     for e in edges:
         if e.confirmed:

@@ -33,7 +33,7 @@ SPOT_CHECKS = [
      """SELECT count(DISTINCT h."Mã hàng") FROM hoa_don h JOIN don d USING ("Đơn số")
         WHERE d."Ngày" >= DATE '2025-12-01' AND d."Ngày" < DATE '2026-01-01'"""),
     ("business_18", "b18_q03", "Khách Hoàng Hữu Hải mua hàng lần đầu vào ngày nào?", "2025-10-08",
-     """SELECT min(d."Ngày") FROM don d JOIN daily k USING ("Mã đại lý") WHERE k."Tên đại lý" = 'Hoàng Hữu Hải'"""),
+     """SELECT min(d."Ngày") FROM don d JOIN khachhang_daily k USING ("Mã đại lý") WHERE k."Tên đại lý" = 'Hoàng Hữu Hải'"""),
     ("business_18", "b18_q04", "Kho Cần Thơ chiếm bao nhiêu phần trăm doanh thu toàn hệ thống tháng 10 năm 2025?", "15.87",
      """SELECT round(100 * sum(CASE WHEN d."Kho" = 'Kho Cần Thơ' THEN h."Thành tiền" END) / sum(h."Thành tiền"), 2)
         FROM hoa_don h JOIN don d USING ("Đơn số") WHERE strftime(d."Ngày", '%Y-%m') = '2025-10'"""),
@@ -45,7 +45,7 @@ SPOT_CHECKS = [
     ("business_16", "b16_q04", "cho hoi the nho 64GB thuoc nhom hang nao", "Lưu trữ",
      """SELECT loai FROM san_pham WHERE lower(ten_sp) LIKE '%thẻ nhớ 64gb%'"""),
     ("business_17", "b17_q01", "Khách trả lại mặt hàng nào nhiều nhất?", "Hạt cho chó Pedigree 1.5kg",
-     """SELECT s.ten_sp FROM phieu_tra_hang_2025 r JOIN sp s USING (ma_sp) GROUP BY 1 ORDER BY sum(r.so_luong) DESC LIMIT 1"""),
+     """SELECT s.ten_sp FROM phieu_tra_hang r JOIN sp s USING (ma_sp) GROUP BY 1 ORDER BY sum(r.so_luong) DESC LIMIT 1"""),
     ("business_17", "b17_q02", "Bao nhiêu phiếu trả hàng được lập trong tháng 10?", "6",
      """SELECT count(*) FROM phieu_tra WHERE strftime(ngay_tra, '%m') = '10'"""),
 ]

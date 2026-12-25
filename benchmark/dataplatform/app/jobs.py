@@ -1,14 +1,18 @@
 """A run of the platform: Source -> ssot pipeline -> Destination, in a background thread.
 
 Stages (shown in the Detail area, with the step numbers of the design diagram):
-    fetch      1      download the files of the Source into runs/<job>/source
+    fetch      1      download the files of the Source into runs/<job>/download (a staging copy)
+    raw        1b     store them, byte for byte, in the Destination (raw.py); the staging copy is
+                      deleted and everything after reads the raw files of the Destination
     inventory  2-4    list, hash, deduplicate, keep originals (ssot.ingest)
     parse      5-6    route each file and parse it (ssot.pipeline.process): tables -> parquet,
                       documents -> document.json / .md
     schema     7-10   relational schema: grouping, keys, normalization, foreign keys (ssot.schema)
-    chunk      8b     documents -> text chunks
+    chunk      8b     documents -> text chunks, spreadsheets -> row chunks (for the search)
     embed      9b     not done yet: skipped
     write      10-11  everything into the Destination
+    describe   8b     (with SSOT_LLM=1) table names and descriptions by the local model, asked after the
+                      write so the schema is there first; then the SSOT tables are written again
 
 The job state is kept in memory for the API and saved to runs/<job>/job.json after each stage.
 One file that fails does not stop the run; it is listed with its error.
@@ -16,6 +20,8 @@ One file that fails does not stop the run; it is listed with its error.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import threading
 import time
 import traceback
@@ -25,22 +31,28 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from . import destination as dest_mod
+from . import raw as raw_mod
 from . import source as source_mod
-from .chunks import storage_chunks
+from .chunks import storage_chunks, table_chunks
 from .paths import RUNS_DIR
 
 from ssot.ingest import LocalStorage, scan                # noqa: E402  (paths.py made it importable)
 from ssot.pipeline import process                          # noqa: E402
+from ssot.llm import connect as llm_connect               # noqa: E402
 from ssot.schema import build_schema                       # noqa: E402
+
+USE_LLM = os.environ.get("SSOT_LLM", "") not in ("", "0")  # step 8b with the local model (Ollama)
 
 STAGES = [            # key, label, step of the design diagram, share of the overall progress bar
     ("fetch", "Lấy file từ Source", "1", 10),
+    ("raw", "Lưu raw vào Destination", "1b", 5),
     ("inventory", "Kiểm kê: định dạng, hash, file trùng", "2–4", 5),
     ("parse", "Phân loại và parse từng file", "5–6", 45),
     ("schema", "Dựng schema quan hệ (SSOT)", "7–10", 20),
     ("chunk", "Chia văn bản thành chunk", "8b", 5),
     ("embed", "Embedding (vector)", "9b", 0),
     ("write", "Ghi vào Destination", "10–11", 15),
+    ("describe", "Mô tả bảng (LLM)", "8b", 10),
 ]
 
 
@@ -72,6 +84,7 @@ class Job:
     files: dict[str, FileRow] = field(default_factory=dict)
     log: list[list] = field(default_factory=list)
     result: dict = field(default_factory=dict)
+    cfg: dest_mod.DestConfig | None = field(default=None, repr=False)   # for the search; never saved
 
     @property
     def dir(self) -> Path:
@@ -180,7 +193,8 @@ def _set(job: Job, path: str, **kw) -> None:
 
 
 def _run(job: Job, source_value: str, cfg: dest_mod.DestConfig) -> None:
-    src_dir, storage = job.dir / "source", job.dir / "storage"
+    download, storage = job.dir / "download", job.dir / "storage"
+    job.cfg = cfg
     try:
         # 1 fetch
         with _Stage(job, "fetch") as st:
@@ -191,7 +205,7 @@ def _run(job: Job, source_value: str, cfg: dest_mod.DestConfig) -> None:
             for i, f in enumerate(files):
                 _tick(st, i, len(files), f"{i}/{len(files)}: {f.rel_path}")
                 try:
-                    source_mod.fetch(f, src_dir)
+                    source_mod.fetch(f, download)
                     _set(job, f.rel_path, status="downloaded")
                     ok += 1
                 except Exception as e:                                  # noqa: BLE001
@@ -200,6 +214,14 @@ def _run(job: Job, source_value: str, cfg: dest_mod.DestConfig) -> None:
             st.detail = f"{ok}/{len(files)} file"
             if not ok:
                 raise RuntimeError("không lấy được file nào")
+            fetched = [f.rel_path for f in files if job.files[f.rel_path].status == "downloaded"]
+
+        # 1b raw: into the Destination first, then parse what the Destination holds
+        with _Stage(job, "raw") as st:
+            job.result["raw"] = raw_mod.store(cfg, download, fetched, lambda m: _say(job, "  " + m))
+            src_dir = raw_mod.parse_input(cfg, job.dir / "source")
+            shutil.rmtree(download, ignore_errors=True)
+            st.detail = f"{len(fetched)} file → {job.result['raw']['where']}"
 
         # 2-4 inventory
         with _Stage(job, "inventory") as st:
@@ -246,22 +268,33 @@ def _run(job: Job, source_value: str, cfg: dest_mod.DestConfig) -> None:
         inventory = json.loads((storage / "inventory.json").read_text(encoding="utf-8"))
 
         # 7-10 schema (only when some file went to the SQL branch)
+        llm = None
         if any(r.route == "sql" and r.status == "parsed" for r in records):
             with _Stage(job, "schema") as st:
-                g = build_schema(storage)
+                llm = llm_connect(cache=RUNS_DIR / "llm_cache.json") if USE_LLM else None
+                if USE_LLM:
+                    st.detail = "LLM local đang xem các lần tách bảng (8b)…" if llm else "không gọi được LLM: bỏ qua 8b"
+                g = build_schema(storage, llm, describe=False)      # names, descriptions: after the write
                 s = g["summary"]
                 st.detail = (f"{s['tables']} bảng · {s['relations_confirmed']}/{s['relations']} khoá ngoại khớp trọn vẹn"
                              f" · check {s['checks_passed']}/{s['checks']}")
+                if r := s.get("refine"):
+                    st.detail += (f" · LLM: {len(r['kept_together'])} cột giữ lại"
+                                  f" · luật {r.get('by_rule', 0)}, nhớ {r.get('by_memory', 0)} cặp không phải hỏi")
+                    job.result["refine"] = r
                 job.result["schema"] = {k: s[k] for k in ("rows_in", "rows_out", "tables", "relations",
                                                           "relations_confirmed", "checks_passed", "checks")}
                 job.result["graph"] = _compact_graph(g)
+                job.result["graph_rev"] = 1
         else:
             _skip(job, "schema", "không có file dạng bảng")
 
         # 8b chunk
         with _Stage(job, "chunk") as st:
             chunks = storage_chunks(storage, inventory)
-            st.detail = f"{len(chunks)} chunk từ {len({c.file for c in chunks})} tài liệu"
+            sheet_text = table_chunks(storage, inventory)
+            st.detail = (f"{len(chunks)} chunk từ {len({c.file for c in chunks})} tài liệu"
+                         f" · bảng tính: {len(sheet_text)} đoạn để tìm chữ")
             job.result["chunks"] = len(chunks)
 
         # 9b embed: not built yet
@@ -269,10 +302,22 @@ def _run(job: Job, source_value: str, cfg: dest_mod.DestConfig) -> None:
 
         # 10-11 write
         with _Stage(job, "write") as st:
-            out = dest_mod.write(cfg, storage, inventory, chunks, lambda m: _say(job, "  " + m))
+            out = dest_mod.write(cfg, storage, inventory, chunks, lambda m: _say(job, "  " + m), sheet_text)
             job.result["destination"] = out
             st.detail = (f"{out.get('ssot', {}).get('tables', 0)} bảng SSOT · {out['files']} file · "
                          f"{out['chunks']} chunk")
+
+        # 8b, second half: names and descriptions (slow on a CPU), once the schema is in the Destination
+        pending = (job.result.get("refine") or {}).get("describe_pending", 0)
+        if llm and pending:
+            with _Stage(job, "describe") as st:
+                _describe(job, st, llm, pending, storage)
+                out = dest_mod.write(cfg, storage, inventory, chunks, lambda m: _say(job, "  " + m), sheet_text,
+                                     drop=job.result.pop("dropped", ()))
+                job.result["destination"] = out
+        else:
+            _skip(job, "describe", "không bật LLM (SSOT_LLM=1)" if not USE_LLM else
+                  "không gọi được LLM" if not llm else "không còn bảng nào cần mô tả")
         job.status = "done"
     except Exception as e:                                              # noqa: BLE001
         job.status, job.error = "failed", f"{type(e).__name__}: {e}"
@@ -288,14 +333,42 @@ def _run(job: Job, source_value: str, cfg: dest_mod.DestConfig) -> None:
         _running = None
 
 
+def _describe(job: Job, st: _Stage, llm, pending: int, storage: Path) -> None:
+    """Build the schema again, now asking the model for names and descriptions; progress per table."""
+    before = {t["name"] for t in job.result.get("graph", {}).get("tables", [])}
+    ask, done, lock = llm.ask, [0], threading.Lock()
+
+    def counted(system, prompt, schema):
+        answer = ask(system, prompt, schema)
+        if "answers" not in schema.get("properties", {}):           # a description question
+            with lock:                                               # answers come from several threads
+                done[0] += 1
+                _tick(st, done[0], pending, f"{done[0]}/{pending} bảng")
+        return answer
+
+    _tick(st, 0, pending, f"0/{pending} bảng")
+    llm.ask = counted
+    try:
+        g = build_schema(storage, llm, describe=True)
+    finally:
+        llm.ask = ask
+    r = g["summary"].get("refine") or {}
+    job.result["refine"] = r
+    job.result["graph"] = _compact_graph(g)
+    job.result["graph_rev"] = job.result.get("graph_rev", 0) + 1
+    job.result["dropped"] = sorted(before - {t["name"] for t in g["tables"]})   # renamed: old names go
+    st.detail = (f"{r.get('described_tables', 0)} bảng có mô tả"
+                 + (f" · đổi tên: {', '.join(f'{a} → {b}' for a, b in r['renamed'].items())}" if r.get("renamed") else ""))
+
+
 def _compact_graph(g: dict) -> dict:
     """Only what the page draws: tables (columns, PK, FK) and the foreign keys between them."""
     tables = []
     for t in g["tables"]:
-        cols = [[c["name"], c["type"], ("P" if c.get("pk") else "") + ("F" if c.get("fk") else "")]
+        cols = [[c["name"], c["type"], ("P" if c.get("pk") else "") + ("F" if c.get("fk") else ""), c.get("desc") or ""]
                 for c in t["columns"]]
         tables.append({"name": t["name"], "rows": t["rows"], "origin": t["origin"], "pk": t["pk"], "cols": cols,
-                       "files": t["files"]})
+                       "files": t["files"], "desc": t.get("desc") or ""})
     rels = [{"t": r["table"], "c": r["column"], "rt": r["ref_table"], "rc": r["ref_column"],
              "match": r["row_match"], "enforced": bool(r.get("enforced"))} for r in g["relations"]]
     return {"tables": tables, "relations": rels}

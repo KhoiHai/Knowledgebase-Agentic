@@ -34,6 +34,14 @@ class Edge:
         return {**asdict(self), "confirmed": self.confirmed}
 
 
+def _extends(a: Table, b: Table) -> bool:
+    """a adds columns to b's entities: every key of a in b, fewer keys (or as many and fewer columns)."""
+    ka, kb = set(a.df[a.pk[0]].dropna()), set(b.df[b.pk[0]].dropna())
+    if not ka <= kb:
+        return False
+    return len(ka) < len(kb) or a.df.shape[1] < b.df.shape[1]
+
+
 def detect_relations(tables: list[Table]) -> list[Edge]:
     keys = [(b, k) for b in tables for k in dict.fromkeys(
         ([b.pk[0]] if len(b.pk) == 1 and b.kinds[b.pk[0]] == "text" else []) + b.unique_keys)]
@@ -41,8 +49,12 @@ def detect_relations(tables: list[Table]) -> list[Edge]:
     edges = []
     for a in tables:
         for c in a.df.columns:
-            if c.startswith("_") or a.kinds[c] != "text" or (a.pk == [c] and a.origin != "split"):
-                continue                        # a split table's key may still point to a catalog
+            if c.startswith("_") or a.kinds[c] != "text":
+                continue
+            # the key of a file table points elsewhere only as an extension (1 - 0..1): a repair log
+            # keyed by batch -> the shift log, quotes -> the order register; a split table's key may
+            # still point to a catalog
+            own_key = a.pk == [c] and a.origin != "split"
             col = a.df[c].dropna()
             distinct = set(col)
             if len(distinct) < 2 or (col.is_unique and not profile(c, "text", col).code_like):
@@ -51,11 +63,13 @@ def detect_relations(tables: list[Table]) -> list[Edge]:
             for b, k in keys:
                 if b is a:
                     continue
+                if own_key and not (b.pk == [k] and b.origin != "split" and _extends(a, b)):
+                    continue
                 found = distinct & key_values[(b.name, k)]
                 if len(found) < 2 or len(found) / len(distinct) < FK_MIN_MATCH:
                     continue
                 rows_found = col.isin(found).mean()
-                score = (round(rows_found, 6), b.pk == [k], name_sim(c, k))
+                score = (round(rows_found, 6), b.pk == [k], name_sim(c, k), b.df.shape[1])   # then the richer table
                 if best is None or score > best[0]:
                     orphans = sorted(map(str, distinct - found))[:5]
                     best = (score, Edge(a.name, c, b.name, k, round(len(found) / len(distinct), 4),

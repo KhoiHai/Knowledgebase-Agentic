@@ -13,12 +13,15 @@ chỉ thêm hai đầu nối (Source, Destination), job chạy nền và giao di
  Source (link / thư mục)                                             Destination (PostgreSQL / SQLite)
    │                                                                       ▲
    ▼                                                                       │
- 1     Lấy file          source.py       tải từng file về runs/<job>/source │
+ 1     Lấy file          source.py       tải từng file về runs/<job>/download│
+ 1b    Lưu raw           raw.py          file nguyên bản → Destination ─────┤ (trước khi parse)
+                                         rồi xoá bản tải; các bước sau đọc  │
+                                         raw TRONG Destination              │
  2–4   Kiểm kê           ssot.ingest     định dạng, sha256, file trùng      │
  5–6   Parse             ssot.pipeline   bảng → parquet · văn bản → json/md │
  7–10  Schema SSOT       ssot.schema     gom bảng, khoá chính, tách bảng,   │
                                          khoá ngoại                         │
- 8b    Chunk             chunks.py       văn bản → đoạn (bảng giữ nguyên)   │
+ 8b    Chunk + index     chunks.py       văn bản → đoạn; bảng tính → dòng   │
  9b    Embedding         (chưa làm)      bỏ qua, ghi rõ trong Detail        │
  10–11 Ghi               destination.py  ───────────────────────────────────┘
 ```
@@ -29,7 +32,12 @@ Trong Destination (PostgreSQL: tất cả nằm trong schema `dataplatform`):
 |---|---|
 | các bảng SSOT (`ban_hang`, `hd`, `sp`…) | kết quả bước 7–10: PRIMARY KEY, FOREIGN KEY cho quan hệ khớp 100% |
 | `dp_files` | mọi file nguồn: đường dẫn, định dạng, nhánh (sql / doc), trạng thái, lỗi |
-| `dp_chunks` | đoạn văn bản của tài liệu, có index tìm theo từ khoá (Postgres: GIN `to_tsvector`; SQLite: FTS5). **Chưa có vector.** |
+| `dp_raw` | mọi file nguồn **nguyên bản**, ghi trước khi parse. SQLite: file nằm ở `<thư mục lưu>/raw/<đường dẫn>`, bảng ghi đường dẫn + sha256; Postgres: nội dung ở cột `bytea` |
+| `dp_chunks` | chữ của mọi file để tìm kiếm: văn bản theo mục, bảng tính theo dòng (`kind` = doc / table); cột `folded` = chữ bỏ dấu, chữ thường; index từ khoá trên `folded` (Postgres: GIN; SQLite: FTS5). **Chưa có vector.** |
+
+Trang **Tài liệu** (`#docs`) tìm trong `dp_chunks` và tên file: gõ một từ, một mã, nhấn Search → mọi file
+có chứa nó, kèm đoạn trích, không phân biệt dấu (`hoa don` = `Hóa Đơn`); bấm tên file để mở file raw.
+Link kết quả: `#docs?q=SO25-001`. API: `GET /api/search?q=`, `GET /api/raw?path=`.
 
 Mỗi lần chạy thay các bảng cùng tên của lần trước, trong một transaction (lỗi giữa chừng thì không ghi gì).
 Không đụng tới bảng khác trong database.
@@ -46,9 +54,11 @@ dataplatform/
     source.py       đọc danh sách file từ link (trang liệt kê file hoặc JSON) hoặc thư mục; tải file
     destination.py  kết nối, verify (đăng nhập, quyền tạo bảng, pgvector), ghi kết quả
     jobs.py         job chạy nền: các bước ở trên, trạng thái từng file, nhật ký
-    chunks.py       document.json → chunk
+    chunks.py       document.json → chunk; bảng (parquet của bước 6) → chunk theo dòng
+    raw.py          lưu file nguyên bản vào Destination, đọc lại để parse, mở một file raw
+    search.py       tìm file chứa một chữ (bỏ dấu, có đoạn trích)
   static/           giao diện (HTML + JS thuần, gọi API bằng đường dẫn tương đối /api/...)
-  runs/             mỗi lần chạy một thư mục (file tải về, storage của ssot, job.json) + config.json
+  runs/             mỗi lần chạy một thư mục (storage của ssot, job.json) + config.json
 ```
 
 ## Chạy thử
@@ -115,6 +125,8 @@ embedding sau này không.
 
 ## Chưa làm
 
+- Tìm theo nghĩa (cần embedding) — hiện chỉ tìm đúng chữ. Bảng tính lớn: chỉ index 20.000 dòng đầu mỗi file.
+- Postgres: phần raw (bytea) và search chưa chạy thử được (máy này chưa có psycopg / server).
 - Embedding + vector (bước 9b): cần chọn model; Postgres cần extension `pgvector`.
 - File nén .zip / .tar ở Source; link cần đăng nhập (token, user/password).
 - Chạy lại chỉ các file mới (hiện mỗi lần chạy là làm lại từ đầu).

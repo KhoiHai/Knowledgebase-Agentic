@@ -35,7 +35,7 @@ DOC_MIN_TABLE_COLUMNS = 3                # 2 columns is a 'label | value' sheet
 
 # Relation schema building (steps 7-10, see schema/)
 COLUMN_MATCH_MIN = 0.6                   # similarity for two columns to be the same column
-GROUP_FIT_MIN = 0.6                      # share of the narrower table's columns matched to merge two tables
+GROUP_FIT_MIN = 0.6                      # share of the columns of each of two tables matched to merge them
 CODE_LIKE_MIN = 0.8                      # share of values with a digit for a text column to be a code
 FK_MIN_MATCH = 0.5                       # share of distinct values found in the parent to propose a FK
 FK_CONFIRMED = 1.0                       # only fully matching FKs become constraints in the DDL

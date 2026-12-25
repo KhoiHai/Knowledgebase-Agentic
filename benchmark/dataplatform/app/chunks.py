@@ -1,4 +1,6 @@
 """Text branch (8b Chunking): document.json of each SQL-free file -> chunks for search.
+table_chunks: the rows of every spreadsheet as text ("Order: SO25-001 · Qty: 1500"), kept apart
+(dp_sheet_text): only for the search to find a code or a name in a spreadsheet; not for embedding.
 
 One chunk per section, split at paragraph boundaries when a section is long; a table is never
 cut (it goes whole into a chunk, as Markdown). Every chunk starts with its section path
@@ -84,4 +86,49 @@ def storage_chunks(storage: Path, inventory: dict) -> list[Chunk]:
         doc_json = next((storage / o for o in rec.get("outputs", []) if o.endswith("document.json")), None)
         if doc_json and doc_json.exists():
             out += file_chunks(json.loads(doc_json.read_text(encoding="utf-8")), rec["rel_path"])
+    return out
+
+
+TABLE_ROWS_MAX = 20000          # rows of one file put in the search index
+
+
+def _value(v) -> str:
+    if v is None or (isinstance(v, float) and v != v):
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v).replace("\n", " ").strip()
+
+
+def table_chunks(storage: Path, inventory: dict) -> list[Chunk]:
+    """Chunks of the tables parsed from each file of the SQL branch (storage/sql/**/*.parquet), as they
+    were in the file: its own column names, one line per row, a few hundred rows per chunk."""
+    import pyarrow.parquet as pq
+    out: list[Chunk] = []
+    for rec in inventory.get("files", []):
+        if rec.get("route") != "sql" or rec.get("status") != "parsed":
+            continue
+        n = 0
+        for o in rec.get("outputs", []):
+            if not o.endswith(".parquet") or not (storage / o).exists():
+                continue
+            table = pq.read_table(storage / o)
+            cols = [c for c in table.column_names if not c.startswith("_") or c == "_sheet"]
+            data = table.select(cols).slice(0, TABLE_ROWS_MAX).to_pylist()
+            name = Path(o).stem
+            current, size = [], 0
+            for row in data:
+                sheet = row.pop("_sheet", None)
+                line = " · ".join(f"{k}: {v}" for k, v in ((k, _value(v)) for k, v in row.items()) if v)
+                if not line:
+                    continue
+                if size and size + len(line) > MAX_CHARS:
+                    out.append(Chunk(rec["rel_path"], name, None, n, name + "\n" + "\n".join(current)))
+                    n += 1
+                    current, size = [], 0
+                current.append((f"[{sheet}] " if sheet else "") + line)
+                size += len(line)
+            if current:
+                out.append(Chunk(rec["rel_path"], name, None, n, name + "\n" + "\n".join(current)))
+                n += 1
     return out

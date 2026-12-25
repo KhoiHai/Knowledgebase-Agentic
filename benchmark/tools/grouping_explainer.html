@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gộp bảng từng bước</title>
+<meta name="claude:search" content="Trang giải thích từng bước bước gom bảng (7a) của pipeline SSOT bằng dữ liệu thật: nhóm các file cùng header, khớp cột khác tên, kiểm tra các điều kiện gộp, chồng dòng thành một bảng, bỏ dòng trùng và kết quả sau khi tách bảng. Chọn một trong ba trường hợp, một gộp đúng và hai gộp nhầm, để so sánh. Giống một sơ đồ quy trình kèm bảng dữ liệu mẫu.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#e3f3f8);--mute:light-dark(#3f5d69,#9fc0cc);--card:light-dark(#ffffff,#0c3242);--line:light-dark(#b9d9e4,#1d4a5c);--hot:#ff2e7e;--a:light-dark(#2f6fd0,#6fa3ff);--b:light-dark(#c77a00,#ffb547);--c:light-dark(#4f7f8c,#8fc3cf);--ta:light-dark(#e6efff,#11304f);--tb:light-dark(#fff1dc,#3a2a0f);--tc:light-dark(#e7f1f3,#14363f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Space Grotesk",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,52px);max-width:20ch}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:10px;max-width:34ch}
+p{margin:0 0 10px;max-width:70ch}
+.band{padding-block:clamp(24px,4vw,52px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.lead{font-size:18px;color:var(--mute);margin-top:14px}
+.pick{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
+.pick button{font:600 16px Inter,sans-serif;min-height:48px;padding:0 18px;border:2px solid var(--ink);background:transparent;color:var(--ink);border-radius:999px;cursor:pointer;text-align:left}
+.pick button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.pick button span{display:block;font-weight:400;font-size:13px;opacity:.8}
+button:focus-visible{outline:3px solid var(--hot);outline-offset:3px}
+.verdict{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:24px 48px;margin-top:30px;align-items:start}
+@media(max-width:860px){.verdict{grid-template-columns:minmax(0,1fr)}}
+.verdict .big{font-size:clamp(30px,4vw,44px)}
+.verdict .bad{color:var(--hot)}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.steps li{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--card);border-radius:8px;padding:10px 14px}
+.steps b{font-family:"Space Grotesk",sans-serif;font-size:20px}
+.steps .st{font-weight:600;font-size:14px;white-space:nowrap}
+.ok{color:var(--mute)}
+.no{color:var(--hot);font-weight:600}
+.sec{border-top:2px solid var(--ink)}
+.sub{color:var(--mute);font-size:15px}
+.groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:14px}
+.g{background:var(--card);border-radius:8px;padding:14px 16px;border-left:6px solid var(--k)}
+.g .big{font-size:26px}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.chip{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:1px 7px;background:var(--bg)}
+.chip.hot{border-color:var(--hot);color:var(--hot);font-weight:600}
+.chip.off{text-decoration:line-through;opacity:.7}
+.pairs{display:grid;gap:6px;margin-top:12px}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) 28px minmax(0,1fr) minmax(0,1.3fr);gap:10px;align-items:center;background:var(--card);border-radius:6px;padding:8px 12px}
+@media(max-width:640px){.pair{grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr)}.pair .meter{grid-column:1/-1}}
+.pair .arr{text-align:center;color:var(--mute)}
+.pair .same{color:var(--mute)}
+.meter{display:grid;grid-template-columns:52px minmax(0,1fr) 38px;gap:4px 8px;align-items:center;font-size:13px;color:var(--mute)}
+.bar{height:8px;background:var(--bg);border-radius:2px;overflow:hidden}
+.bar div{height:100%;background:var(--ink);border-radius:0 2px 2px 0}
+.rules{width:100%;border-collapse:collapse;margin-top:12px;background:var(--card);border-radius:8px;overflow:hidden}
+.rules th,.rules td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.rules th{font-size:14px;color:var(--mute);font-weight:600}
+.rules tr.new td{background:light-dark(#fff0f6,#2a1424)}
+.tag{display:inline-block;font-size:12px;font-weight:600;border-radius:4px;padding:1px 6px;margin-left:6px;background:var(--hot);color:#fff}
+.scroll{overflow-x:auto}
+table.stk{border-collapse:separate;border-spacing:0;font-size:13.5px;min-width:100%;background:var(--card);border-radius:8px}
+.stk th,.stk td{padding:6px 10px;white-space:nowrap;text-align:left;border-bottom:1px solid var(--line)}
+.stk thead th{position:sticky;top:0;background:var(--ink);color:var(--bg);font-weight:600}
+.stk td.nul{color:var(--mute);opacity:.6}
+.stk td.lost{background:var(--hot);color:#fff;font-weight:600}
+.stk td.key{font-weight:600}
+.stk tr.band td{background:var(--bg);font-size:13px;color:var(--ink);white-space:normal;padding-top:12px}
+.stk tr.more td{color:var(--mute);font-style:italic;border-bottom:2px solid var(--line)}
+.stk .lab{display:inline-flex;align-items:center;gap:8px;font-weight:600}
+.stk .sw{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:4px;background:var(--k);color:#fff;font-family:"Space Grotesk",sans-serif;font-size:13px}
+.stk td.src{border-left:6px solid var(--k)}
+.ren{font-size:12.5px;color:var(--mute);margin-top:4px}
+.ren b{color:var(--ink);font-weight:600}
+.dup{display:grid;gap:14px;margin-top:12px}
+.figs{display:flex;flex-wrap:wrap;gap:18px 44px;margin:8px 0 14px}
+.figs .big{font-size:clamp(32px,4vw,46px)}
+.figs span{display:block;font-size:14px;color:var(--mute);max-width:24ch}
+.after{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:12px}
+.fix{background:var(--card);border-radius:8px;padding:16px 18px;border-left:6px solid var(--hot)}
+footer{color:var(--mute);font-size:14px}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="band">
+ <div class="in">
+  <h1>Gộp bảng là chồng dòng, không trộn giá trị</h1>
+  <p class="lead">Bước 7a của pipeline SSOT, chạy lại trên dữ liệu thật. Chọn một trường hợp để xem từng bước: nhóm theo header, khớp cột khác tên, các điều kiện gộp, chồng dòng, bỏ dòng trùng, rồi bước 8a tách bảng.</p>
+  <div class="pick" id="pick" role="group" aria-label="Chọn trường hợp">
+   <button type="button" data-c="b18" aria-pressed="false">Hoá đơn b18<span>3 mẫu hoá đơn · gộp đúng</span></button>
+   <button type="button" data-c="calendar" aria-pressed="false">Lịch làm việc<span>dữ liệu sản xuất · gộp nhầm</span></button>
+   <button type="button" data-c="quotes" aria-pressed="false">Báo giá<span>dữ liệu sản xuất · gộp nhầm</span></button>
+  </div>
+  <div class="verdict">
+   <div>
+    <div class="big" id="vt"></div>
+    <p id="vs" style="margin-top:10px"></p>
+   </div>
+   <ol class="steps" id="steps" aria-label="Các bước và kết quả"></ol>
+  </div>
+ </div>
+</header>
+
+<section class="band sec">
+ <div class="in">
+  <h2 id="h1"></h2>
+  <p class="sub">Bước 1: các file có tên cột giống hệt nhau (bỏ dấu, không phân biệt hoa thường) và cùng kiểu dữ liệu là một nhóm. Chưa có gì mờ ở đây.</p>
+  <div class="groups" id="groups"></div>
+ </div>
+</section>
+
+<section class="band sec">
+ <div class="in">
+  <h2 id="h2"></h2>
+  <p class="sub">Bước 2: mỗi cột của nhóm này được so với mỗi cột của nhóm kia bằng hai thước đo: tên (kể cả viết tắt) và giá trị (trùng giá trị, cùng dạng mã, cùng độ lớn). Cặp nào từ 0,6 trở lên thì ghép, mỗi cột chỉ ghép một lần.</p>
+  <div id="pairs"></div>
+ </div>
+</section>
+
+<section class="band sec">
+ <div class="in">
+  <h2 id="h3"></h2>
+  <p class="sub">Bước 3: ghép được cột chưa đủ. Code hiện tại đòi thêm ba điều kiện. Hai dòng có nhãn <span class="tag" style="margin:0">đề xuất</span> là luật chưa có trong code, đặt ở đây để thấy chúng chặn được ca nào.</p>
+  <div class="scroll" id="rules"></div>
+ </div>
+</section>
+
+<section class="band sec">
+ <div class="in">
+  <h2 id="h4"></h2>
+  <p class="sub">Bước 4: dòng của mọi file được xếp chồng lên nhau, như <code>UNION ALL</code>. Cột khác tên được đổi về tên chung, ô của cột mà nhóm đó không có thì để trống. Không dòng nào bị sửa. Mỗi dòng giữ file gốc trong <code>_source</code>.</p>
+  <div class="scroll"><table class="stk" id="stack"></table></div>
+ </div>
+</section>
+
+<section class="band sec">
+ <div class="in">
+  <h2 id="h5"></h2>
+  <p class="sub">Bước 5: một dòng bị coi là bản sao nếu nó giống một dòng của nhóm <em>khác cấu trúc</em> trên mọi cột mà cả hai nhóm cùng điền, và trong đó có ít nhất một cột mã. Luật này viết cho sheet tổng hợp chép lại các phiếu.</p>
+  <div id="dedup"></div>
+ </div>
+</section>
+
+<section class="band sec">
+ <div class="in">
+  <h2 id="h6"></h2>
+  <p class="sub">Bước 8a (sau 7a): bảng chồng xong được tách theo phụ thuộc hàm. Cột lặp lại theo một mã thì chuyển sang bảng riêng có khoá là mã đó.</p>
+  <div class="after" id="after"></div>
+ </div>
+</section>
+
+<footer class="band sec">
+ <div class="in">
+  <p>Số liệu do <code>tools/explain_grouping.py</code> sinh ra: script chạy lại đúng các hàm của <code>ssot/schema/group.py</code> (không sửa pipeline) trên business_18 của datatest và trên bộ dữ liệu sản xuất 1.205 file tải lên qua DataPlatform. Mỗi nhóm chỉ hiện 3 dòng mẫu.</p>
+ </div>
+</footer>
+
+<script type="application/json" id="data">{{DATA}}</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => Number(n).toLocaleString('vi-VN');
+const pc = x => (x * 100).toFixed(x < 0.1 && x > 0 ? 1 : 0).replace('.', ',') + '%';
+const num = x => String(x).replace('.', ',');
+const KEYS = ['a', 'b', 'c'], LET = ['A', 'B', 'C'];
+
+const CASE = {
+  b18: {
+    title: 'Gộp đúng: 3 mẫu hoá đơn thành một bảng 909 dòng',
+    text: 'Mẫu hoá đơn đổi giữa tháng 10 và tháng 11, tháng 12 chỉ còn bảng kê. Ba nhóm khác tên cột nhưng cùng một loại dữ liệu: mã hoá đơn mỗi tháng một dải riêng, không chồng nhau, các cột còn lại khớp cả tên lẫn giá trị.',
+    bad: false, names: ['mẫu mới (tháng 11)', 'mẫu cũ (tháng 10)', 'bảng kê tháng 12'],
+    h: ['3 nhóm hoá đơn, mỗi nhóm một mẫu', 'Cột khác tên được ghép nhờ giá trị trùng 100%', 'Qua cả ba điều kiện, và cả hai luật đề xuất', '909 dòng từ 289 file, tên cột thống nhất', 'Không dòng nào bị xoá', 'Tách thành dòng hoá đơn và đầu đơn, nối với danh mục đại lý'],
+  },
+  calendar: {
+    title: 'Gộp nhầm: lịch làm việc chui vào sổ ca, mất 522 dòng',
+    text: 'calendar.csv chỉ có 3 cột: Date, Factory, Working. Hai cột đầu trùng với sổ ca sản xuất, đủ 67% để qua ngưỡng 60%. "Mã bản ghi" của nó lại là Factory, chỉ có 2 giá trị F1 / F2. Sau khi chồng, bước bỏ trùng thấy (Date, Factory) giống một ca sản xuất nên xoá mọi ngày làm việc.',
+    bad: true, names: ['sổ ca sản xuất', 'lịch làm việc'],
+    h: ['Sổ ca (24 file) và lịch (1 file)', 'Chỉ 2/3 cột của lịch khớp, cột Working không có cặp', '"Mã bản ghi" F1 / F2 vẫn qua: lỗ hổng nằm ở đây', 'Dòng lịch nằm chung bảng với ca sản xuất', '522 dòng lịch bị xoá, cột Working mất theo', 'Bảng shift_log không có khoá tự nhiên, phải thêm _id'],
+  },
+  quotes: {
+    title: 'Gộp nhầm: báo giá và xuất hàng thành một bảng',
+    text: 'Báo giá (4 cột) khớp hết vào danh sách xuất hàng (8 cột), mã đơn trùng 100%. Nhưng cùng một đơn, báo giá ghi Qty = 1.500, còn thực xuất là 1.172. Đây là hai sự kiện khác nhau của một đơn, không phải hai phần của cùng một sổ.',
+    bad: true, names: ['danh sách xuất hàng', 'báo giá'],
+    h: ['Xuất hàng (1 file) và báo giá (48 file)', 'Cả 4 cột của báo giá đều khớp', 'Qua cả ba điều kiện: chỉ luật đề xuất mới chặn được', 'Cùng một mã đơn xuất hiện hai lần với số khác nhau', 'Không dòng nào bị xoá, nhưng bảng chứa hai loại dữ liệu', 'Khoá chính phải kèm thư mục mới không trùng'],
+    conflict: {orders: 48, qtyDiff: 48, priceSame: 48, ex: ['SO25-001', 1500, 1172]},
+  },
+};
+
+function groupsOf(d) {
+  return [d.first, ...d.merges.map(m => m.group)];
+}
+
+function rules(d, c) {
+  const rows = d.merges.map((m, k) => {
+    const r = m.rid, narrow = groupsOf(d)[m.narrow === 'a' ? 0 : k + 1];
+    const idOk = r && r.distinct >= Math.max(10, 0.1 * narrow.rows);
+    const line = (label, value, ok, isNew) => `<tr class="${isNew ? 'new' : ''}"><td>${label}${isNew ? '<span class="tag">đề xuất</span>' : ''}</td><td>${value}</td><td class="${ok ? 'ok' : 'no'}">${ok ? 'Qua' : 'Không qua'}</td></tr>`;
+    const who = `${LET[k + 1]} vào ${LET[0]}`;
+    return `<tr><th colspan="3">Gộp nhóm ${who}</th></tr>
+      ${line('Ít nhất 60% cột của bảng hẹp hơn ghép được', `${pc(m.fit)} (${m.pairs.length} cột)`, m.fit >= m.fit_min)}
+      ${line('Mã bản ghi của bảng hẹp khớp theo giá trị', r ? `<b>${esc(r.column)}</b> ↔ <b>${esc(r.match)}</b>: ${num(r.value_sim)} (ngưỡng 0,6)` : 'không có cột mã: phải khớp hết cột', !r || r.value_sim >= m.column_min)}
+      ${line('Hai cột mã cùng vai trò (lặp theo dòng hay duy nhất)', r ? `tỉ lệ ${num(r.ratio)} (tối đa ${m.ratio_max})` : '–', !r || r.ratio <= m.ratio_max)}
+      ${line('Mã bản ghi là mã định danh, không phải danh mục', r ? `${fmt(r.distinct)} giá trị khác nhau: ${r.top.slice(0, 3).map(esc).join(', ')}${r.distinct > 3 ? '…' : ''}` : '–', !r || idOk, true)}
+      ${!idOk && r ? line('Cùng mã thì số liệu phải khớp', 'không so được: cột này không phải mã định danh', false, true) : line('Cùng mã thì số liệu phải khớp', c.conflict ? `${c.conflict.orders} mã đơn có ở cả hai; Qty khác nhau ở ${c.conflict.qtyDiff}/${c.conflict.orders} (vd. ${esc(c.conflict.ex[0])}: ${fmt(c.conflict.ex[1])} so với ${fmt(c.conflict.ex[2])})` : r ? (r.overlap ? `${r.overlap} mã chung` : 'không có mã chung: mỗi nhóm một dải mã') : '–', c.conflict ? false : true, true)}`;
+  }).join('');
+  return `<table class="rules"><thead><tr><th>Điều kiện</th><th>Số đo được</th><th>Kết quả</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function draw(id) {
+  const d = D[id], c = CASE[id], gs = groupsOf(d);
+  document.querySelectorAll('#pick button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === id));
+  $('vt').textContent = c.title;
+  $('vt').className = 'big' + (c.bad ? ' bad' : '');
+  $('vs').textContent = c.text;
+  const lost = Object.values(d.lost).reduce((a, b) => a + b, 0);
+  const st = [
+    ['Nhóm cùng header', `${gs.length} nhóm`, true],
+    ['Khớp cột khác tên', `${d.merges.reduce((a, m) => a + m.pairs.filter(p => p.a !== p.b).length, 0)} cặp khác tên`, true],
+    ['Điều kiện gộp', c.bad ? 'qua, nhưng không nên' : 'qua', !c.bad],
+    ['Chồng dòng', `${fmt(d.rows)} dòng`, !c.bad],
+    ['Bỏ dòng trùng', d.dropped_total ? `xoá ${fmt(d.dropped_total)} dòng` : 'không xoá', !lost],
+    ['Tách bảng (8a)', `${d.after.length} bảng`, true],
+  ];
+  $('steps').innerHTML = st.map(([a, b, ok], i) => `<li><b>${i + 1}</b><span>${a}</span><span class="st ${ok ? 'ok' : 'no'}">${esc(b)}</span></li>`).join('');
+  c.h.forEach((t, i) => $('h' + (i + 1)).textContent = t);
+
+  $('groups').innerHTML = gs.map((g, i) => `<div class="g" style="--k:var(--${KEYS[i]})">
+    <div class="sub">Nhóm ${LET[i]} · ${esc(c.names[i])}</div>
+    <div class="big">${fmt(g.files)} file · ${fmt(g.rows)} dòng</div>
+    <div class="sub" style="margin-top:4px">vd. ${esc(g.examples[0])}</div>
+    <div class="chips">${g.columns.filter(x => !x.startsWith('_')).map(x => `<span class="chip">${esc(x)}</span>`).join('')}</div></div>`).join('');
+
+  $('pairs').innerHTML = d.merges.map((m, k) => {
+    const pairs = [...m.pairs].sort((x, y) => (x.a === x.b) - (y.a === y.b) || y.score - x.score);
+    const rest = [...m.unmatched_a.map(x => [LET[0], x]), ...m.unmatched_b.map(x => [LET[k + 1], x])];
+    return `<h3 style="margin:18px 0 4px;font-size:17px">Nhóm ${LET[k + 1]} so với nhóm ${LET[0]}</h3>
+      <div class="pairs">${pairs.map(p => `<div class="pair">
+        <span class="${p.a === p.b ? 'same' : ''}">${esc(p.a)}</span><span class="arr">↔</span><span class="${p.a === p.b ? 'same' : ''}"><b>${esc(p.b)}</b></span>
+        <div class="meter"><span>tên</span><div class="bar"><div style="width:${p.name * 100}%"></div></div><span>${num(p.name)}</span>
+        <span>giá trị</span><div class="bar"><div style="width:${p.values * 100}%"></div></div><span>${num(p.values)}</span></div></div>`).join('')}</div>
+      ${rest.length ? `<p class="sub" style="margin-top:10px">Không có cặp: ${rest.map(([g, x]) => `<span class="chip off">${g} · ${esc(x)}</span>`).join(' ')}</p>` : ''}`;
+  }).join('');
+
+  $('rules').innerHTML = rules(d, c);
+
+  const lostCols = new Set(Object.keys(d.lost));
+  const inAll = x => d.stacked.every(s => Object.values(s.mapping).includes(x));
+  const cols = [...d.columns.filter(inAll), ...d.columns.filter(x => lostCols.has(x)),     // shared and lost columns first
+                ...d.columns.filter(x => !inAll(x) && !lostCols.has(x))];
+  const head = `<thead><tr><th>Nhóm</th>${cols.map(x => `<th>${esc(x)}</th>`).join('')}<th>_source</th></tr></thead>`;
+  const body = d.stacked.map((s, i) => {
+    const renamed = Object.entries(s.mapping).filter(([a, b]) => a !== b && !a.startsWith('_'));
+    const absent = cols.filter(x => !Object.values(s.mapping).includes(x));
+    return `<tr class="band"><td colspan="${cols.length + 2}"><span class="lab" style="--k:var(--${KEYS[i]})"><span class="sw">${LET[i]}</span>${esc(c.names[i])}: ${fmt(s.files)} file, ${fmt(s.rows)} dòng</span>
+      ${renamed.length ? `<div class="ren">Đổi tên cột: ${renamed.map(([a, b]) => `${esc(a)} → <b>${esc(b)}</b>`).join(' · ')}</div>` : ''}
+      ${absent.length ? `<div class="ren">Nhóm này không có cột: ${absent.map(esc).join(', ')} (để trống)</div>` : ''}</td></tr>` +
+      s.sample.map(r => `<tr><td class="src" style="--k:var(--${KEYS[i]})">${LET[i]}</td>${cols.map(x => r[x] == null ? '<td class="nul">·</td>' : `<td>${esc(r[x])}</td>`).join('')}<td class="nul">${esc(r._source)}</td></tr>`).join('') +
+      `<tr class="more"><td></td><td colspan="${cols.length + 1}">… thêm ${fmt(s.rows - s.sample.length)} dòng</td></tr>`;
+  }).join('');
+  $('stack').innerHTML = head + `<tbody>${body}</tbody>`;
+
+  if (!d.dropped_total) {
+    $('dedup').innerHTML = `<div class="figs"><div><div class="big">0</div><span>dòng bị coi là bản sao</span></div></div>
+      <p>${id === 'b18' ? 'Các nhóm có mã hoá đơn khác nhau, nên không dòng nào giống dòng nào. Ở b20 chính luật này bỏ 63 dòng của sheet tổng hợp chép lại phiếu nhập.' : 'Hai nhóm không có dòng nào giống nhau trên mọi cột chung, vì số lượng khác nhau. Không mất dữ liệu, nhưng báo giá và xuất hàng nằm lẫn trong một bảng: cộng Qty sẽ ra gấp đôi.'}</p>`;
+  } else {
+    const ex = d.dropped.slice(0, 2), show = [...new Set([...ex[0].shared, ...lostCols, ...cols.filter(x => ex[0].kept[x] != null).slice(0, 6)])];
+    const row = (r, tag, k, isDrop) => `<tr><td class="src" style="--k:var(--${k})">${tag}</td>${show.map(x => {
+      const v = r[x], cls = isDrop && lostCols.has(x) && v != null ? 'lost' : ex[0].shared.includes(x) ? 'key' : v == null ? 'nul' : '';
+      return `<td class="${cls}">${v == null ? '·' : esc(v)}</td>`;
+    }).join('')}</tr>`;
+    $('dedup').innerHTML = `<div class="figs">
+       <div><div class="big no">${fmt(d.dropped_total)}</div><span>dòng lịch bị xoá vì "trùng"</span></div>
+       ${[...lostCols].map(x => `<div><div class="big no">${fmt(d.lost[x])}</div><span>giá trị của cột ${esc(x)} mất theo, không còn ở đâu khác</span></div>`).join('')}
+       <div><div class="big">${fmt(d.rows - d.dropped_total)}</div><span>dòng còn lại trong bảng</span></div></div>
+      <p>Hai cột cả hai nhóm cùng điền là <b>${ex[0].shared.map(esc).join(', ')}</b>. Ngày nào nhà máy có ca sản xuất thì (Date, Factory) của lịch trùng với một ca, và dòng lịch bị xoá, dù nó mang thông tin mà ca sản xuất không có. Những dòng lịch còn sót lại là ngày nghỉ (Working = 0).</p>
+      ${ex.map(e => `<div class="scroll"><table class="stk"><thead><tr><th></th>${show.map(x => `<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>
+        ${row(e.kept, 'Giữ', KEYS[0], false)}${row(e.dropped, 'Xoá', KEYS[1], true)}</tbody></table></div>`).join('')}`;
+  }
+
+  $('after').innerHTML = d.after.map(t => `<div class="g" style="--k:var(--ink)">
+      <div class="sub">${t.parent ? `tách từ ${esc(t.parent)}` : 'bảng chồng'}</div>
+      <div class="big">${esc(t.name)}</div>
+      <div class="sub">${fmt(t.rows)} dòng · khoá chính (${t.pk.map(esc).join(', ')})</div>
+      <div class="chips">${t.columns.map(x => `<span class="chip${x.startsWith('_') ? ' hot' : ''}">${esc(x)}</span>`).join('')}</div></div>`).join('') +
+    (c.bad ? `<div class="fix"><b>Sửa đề xuất</b><p style="margin-top:6px">${id === 'calendar'
+      ? 'Mã bản ghi phải là mã định danh (F1 / F2 không phải). Bỏ dòng trùng chỉ khi dòng đó không mang giá trị mới: dòng lịch có Working nên không được xoá. Kết quả: calendar thành bảng riêng, khoá (Date, Factory), nối với sổ ca qua hai cột đó.'
+      : 'Hai nhóm có chung mã mà số liệu khác nhau thì không gộp. Kết quả: quotes thành bảng riêng, khoá Order, và cả hai bảng đều có khoá ngoại Order tới order_register.'}</p></div>` : '');
+}
+
+const pick = () => {
+  const id = (location.hash || '#b18').slice(1);
+  draw(D[id] ? id : 'b18');
+};
+$('pick').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (b) location.hash = b.dataset.c;
+});
+addEventListener('hashchange', pick);
+pick();
+}
+</script>
+</body>
+</html>

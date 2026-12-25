@@ -3,13 +3,16 @@
 Grouping
     1. tables with the same columns (folded names, same types) are one table (290 invoice PDFs);
     2. groups whose columns match by name or values (similarity.py) are merged when
-       - GROUP_FIT_MIN of the columns of the narrower one match, and
+       - GROUP_FIT_MIN of the columns of *each* table match (a 3-column calendar sharing Date and
+         Factory with a 16-column shift log is another table), and
        - its record id (most distinct code column) matches by the *values* (same codes or same code
          shape: 'XF00002' ~ 'XF00007') a column with the same role (repeated per line or unique).
        'Số hóa đơn' ~ 'Đơn số', 'Mã khách hàng' ~ 'Mã đại lý', 'so_don' ~ 'Mã đơn' are merged;
        sales and purchases share Mã hàng / SL / Đơn giá but not their voucher codes (XF… vs PN…),
        a product catalog shares Mã hàng with sales but is unique on it: kept apart. A table
        without any code column (a duty roster, a price quote) merges only if all columns match.
+       Rows found in both (same codes on the matched code columns: order, SKU) must carry the same
+       numbers (AGREE_MIN): quotes and shipments of the same orders with other quantities stay apart.
 Path Guidance
     what differs between the files of a group and is not in the rows becomes a column:
     the date of files whose rows have none (bh_01-07-2025.csv), or _path_date / _path_month when
@@ -17,8 +20,8 @@ Path Guidance
 Union Deduplication
     versions of one file (BanHang_T03_final, BanHang_T03_final_v2): only the latest is kept;
     rows are stacked with their source file (_source); a row repeated in a table of another layout
-    (same values on the shared columns, codes included) is dropped: a summary sheet that copies the
-    vouchers. Files of the same layout are not compared: branches may reuse the same invoice codes
+    (same values on the shared columns, codes included) and filling no other column is dropped: a
+    summary sheet that copies the vouchers. Files of the same layout are not compared: branches may reuse the same invoice codes
     (b15: HD00001 in every branch), and true copies were already found by their hash (step 2).
 """
 from __future__ import annotations
@@ -38,6 +41,8 @@ from .model import Table
 from .similarity import Profile, align, table_profiles, tokens, value_sim
 
 ROLE_RATIO_MAX = 3          # an order id (repeated per line) is not a catalog code (unique)
+AGREE_MIN = 0.5             # rows with the same keys in both tables: share that must carry the same values
+AGREE_MIN_ROWS = 5
 
 SOURCE = "_source"
 MEMBER = "_member"                 # internal: which source table a row comes from
@@ -123,12 +128,48 @@ def _exact_groups(sources: list[tuple[Table, dict]]) -> list[_Group]:
     return list(groups.values())
 
 
+def _norm(s: pd.Series) -> pd.Series:
+    if pd.api.types.is_numeric_dtype(s):
+        return s.astype("float64").round(2).astype("string")
+    return s.astype("string").str.strip().str.casefold()
+
+
+def _agree(a: _Group, b: _Group, pairs) -> bool:
+    """Rows of both tables with the same keys (the matched code columns: order, SKU) must carry the
+    same numbers on the other matched columns. A quote and a shipment of the same order and SKU
+    with another quantity are two facts, not one table (mfg: 48 of 48 quantities differ)."""
+    da, db = a.stacked(), b.stacked()
+    pa, pb = a.profiles(), b.profiles()
+    own = [(i, j) for i, j, _ in pairs if not a.columns[i].startswith("_")]
+    keys = [(a.columns[i], b.columns[j]) for i, j in own if pa[i].code_like and pb[j].code_like]
+    rest = [(a.columns[i], b.columns[j]) for i, j in own if not (pa[i].code_like and pb[j].code_like)
+            and a.kinds[a.columns[i]] != "text"]                  # the numbers and dates
+    if not keys or not rest:
+        return True
+    left = pd.DataFrame({f"k{n}": _norm(da[x]) for n, (x, _) in enumerate(keys)}
+                        | {f"v{n}": _norm(da[x]) for n, (x, _) in enumerate(rest)})
+    right = pd.DataFrame({f"k{n}": _norm(db[y]) for n, (_, y) in enumerate(keys)}
+                         | {f"v{n}": _norm(db[y]) for n, (_, y) in enumerate(rest)})
+    on = [f"k{n}" for n in range(len(keys))]
+    left, right = left.dropna(subset=on).drop_duplicates(on), right.dropna(subset=on).drop_duplicates(on)
+    both = left.merge(right, on=on, suffixes=("_a", "_b"))
+    if len(both) < AGREE_MIN_ROWS:
+        return True                                   # too few common rows to say
+    same = pd.Series(True, index=both.index)
+    for n in range(len(rest)):
+        x, y = both[f"v{n}_a"], both[f"v{n}_b"]
+        same &= (x == y).fillna(False) | x.isna() | y.isna()
+    return same.mean() >= AGREE_MIN
+
+
 def _try_merge(a: _Group, b: _Group) -> bool:
     """Merge b into a when they are the same table; returns False if not."""
     pa, pb = a.profiles(), b.profiles()
     pairs = align(pa, pb)
     own = [p for p in pairs if not pa[p[0]].name.startswith("_")]   # _title, _sheet: our own columns
-    width = min(sum(not p.name.startswith("_") for p in x) for x in (pa, pb))
+    # both tables must be mostly the same columns: a 3-column calendar matching 2 of the 16 columns
+    # of a shift log, or a 4-column quote matching 4 of the 8 of a shipment register, is another table
+    width = max(sum(not p.name.startswith("_") for p in x) for x in (pa, pb))
     if len(own) / max(width, 1) < GROUP_FIT_MIN:
         return False
     narrow, wide, side = (pa, pb, 0) if len(pa) <= len(pb) else (pb, pa, 1)
@@ -144,6 +185,8 @@ def _try_merge(a: _Group, b: _Group) -> bool:
         ratio = max(x.distinct_ratio, y.distinct_ratio) / max(min(x.distinct_ratio, y.distinct_ratio), 1e-9)
         if value_sim(x, y) < COLUMN_MATCH_MIN or ratio > ROLE_RATIO_MAX:
             return False
+    if not _agree(a, b, pairs):
+        return False
     rename = {b.columns[j]: a.columns[i] for i, j, _ in pairs}
     for i, j, score in pairs:
         if fold(a.columns[i]) != fold(b.columns[j]):
@@ -162,6 +205,17 @@ def _try_merge(a: _Group, b: _Group) -> bool:
     return True
 
 
+_PERIOD_WORD = re.compile(r"(?:19|20)\d\d(?:h[12]|q[1-4])?|q[1-4]|h[12]|t\d{1,2}|\d{1,2}t|\d{1,2}")
+
+
+def without_period(name: str) -> str:
+    """The period is a column (step 7b), not part of a table's name: 'sobanhang_caphemoc_t3_t5_2026'
+    -> 'sobanhang_caphemoc', 'annual_2025' -> 'annual', 'phieu_tra_hang_2025' -> 'phieu_tra_hang'.
+    A name that is only a period is kept."""
+    kept = [w for w in name.split("_") if not _PERIOD_WORD.fullmatch(w)]
+    return "_".join(kept) if kept else name
+
+
 def _group_name(g: _Group) -> str:
     names = Counter(m.table.name for m in g.members)
     if len(names) == 1:
@@ -169,6 +223,13 @@ def _group_name(g: _Group) -> str:
     files = {m.table.sources[0] for m in g.members}
     if len(files) == 1:                                  # sheets of one workbook: the file name
         return slug(words(PurePosixPath(files.pop()).stem))
+    # words every member's name has, numbers and version words aside: 'bom_17_final',
+    # 'bom_18_final' -> 'bom'; 'quote_1' ... 'quote_48' -> 'quote'
+    noise = re.compile(r"\d+|v\d+|final|new|old|copy")
+    kept = [[w for w in n.split("_") if not noise.fullmatch(w)] for n in names]
+    common = [w for w in kept[0] if all(w in k for k in kept[1:])]
+    if common:
+        return "_".join(common)
     folders = [m.hints.get("folders", []) for m in g.members]
     common = []
     for parts in zip(*folders):
@@ -192,7 +253,10 @@ def _deduplicate(df: pd.DataFrame, g: _Group, codes: set[str]) -> tuple[pd.DataF
             shared = [c for c in g.columns if df.loc[rows, c].notna().any() and df.loc[earlier, c].notna().any()]
             if len(shared) >= 2 and codes & set(shared):
                 key = pd.util.hash_pandas_object(df[shared].astype("string").fillna("\x00"), index=False)
-                keep &= ~(rows & key.isin(set(key[earlier])))
+                extra = [c for c in g.columns if c not in shared and not c.startswith("_")]
+                bare = df[extra].isna().all(axis=1) if extra else pd.Series(True, index=df.index)
+                # a row that also fills a column the other layout lacks (calendar: Working) is not a copy
+                keep &= ~(rows & bare & key.isin(set(key[earlier])))
         taken |= rows & keep
     return df[keep].drop(columns=MEMBER).reset_index(drop=True), int((~keep).sum())
 
@@ -297,7 +361,7 @@ def consolidate(sources: list[tuple[Table, dict]]) -> tuple[list[Table], dict]:
         if day := _day_to_date(df, g):
             notes.append(day)
         notes += _scale_notes(df, g)
-        name = base = _group_name(g)
+        name = base = without_period(_group_name(g))
         k = 1
         while name in used:
             k += 1

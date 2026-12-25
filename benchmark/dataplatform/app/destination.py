@@ -7,8 +7,16 @@ What is written (everything in one PostgreSQL schema, default "dataplatform"):
   <ssot tables>     the relational SSOT of steps 7-10: one table per entity, PRIMARY KEY,
                     FOREIGN KEY for the relations that match on every row
   dp_files          every source file: path, format, route (sql | doc), status, error
-  dp_chunks         text chunks of the documents, with a keyword (full-text) index;
+  dp_raw            every source file as it was downloaded (written first, before parsing: raw.py)
+  dp_chunks         text chunks of the documents (PDF, Word, text): for the search, embedding, agents;
+                    `folded` = the text without accents, with a keyword (full-text) index on it;
                     vectors (embedding) are not computed yet
+  dp_sheet_text     the rows of the spreadsheets as text, only so that the search finds a file by a
+                    word in it (their data is in the SSOT tables); same columns and index
+  dp_catalog        the descriptions of the SSOT tables and columns, one row each (PostgreSQL: COMMENT ON)
+  dp_schema_docs    the schema as Markdown, one document per SSOT table (schemadoc.py): description,
+                    keys, columns, samples, relations; same columns and index as dp_chunks, for the
+                    search and the agents. SQLite: also schema.md next to the database file
 
 Tables of a previous run with the same names are replaced; nothing else in the database is touched.
 """
@@ -22,6 +30,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
+from . import schemadoc
 from .chunks import Chunk
 from .paths import APP_DIR
 
@@ -197,7 +206,47 @@ def _ssot_tables(w: _Writer, schema_dir: Path, log) -> dict:
         for r in enforced:
             w.cur.execute(f"ALTER TABLE {w.name(r['table'])} ADD FOREIGN KEY ({q(r['column'])}) "
                           f"REFERENCES {w.name(r['ref_table'])} ({q(r['ref_column'])})")
-    return {"tables": len(graph["tables"]), "rows": rows_total, "foreign_keys": len(enforced)}
+    described = _catalog(w, graph)
+    if described:
+        log(f"dp_catalog: {described} mô tả bảng / cột")
+    return {"tables": len(graph["tables"]), "rows": rows_total, "foreign_keys": len(enforced), "described": described}
+
+
+def _catalog(w: _Writer, graph: dict) -> int:
+    """dp_catalog(table_name, column_name, description): the descriptions of the SSOT tables (glossary of
+    the customer's files, or the LLM of step 8b); column_name NULL = the table. PostgreSQL: COMMENT ON too."""
+    rows = []
+    for node in graph["tables"]:
+        if node.get("desc"):
+            rows.append((node["name"], None, node["desc"]))
+        rows += [(node["name"], c["name"], c["desc"]) for c in node["columns"] if c.get("desc")]
+    w.drop("dp_catalog")
+    w.cur.execute(f"CREATE TABLE {w.name('dp_catalog')} (table_name TEXT, column_name TEXT, description TEXT)")
+    w.insert("dp_catalog", ["table_name", "column_name", "description"], rows)
+    if w.pg:
+        lit = lambda s: "'" + str(s).replace("'", "''") + "'"
+        for t, c, d in rows:
+            target = f"TABLE {w.name(t)}" if c is None else f"COLUMN {w.name(t)}.{q(c)}"
+            w.cur.execute(f"COMMENT ON {target} IS {lit(d)}")
+    return len(rows)
+
+
+def _schema_docs(w: _Writer, cfg: DestConfig, storage: Path, log) -> dict:
+    """dp_schema_docs: one Markdown document per SSOT table; SQLite: schema.md next to the database too."""
+    docs = schemadoc.build(storage)
+    _text_table(w, "dp_schema_docs", [Chunk(file=f"schema/{t}.md", section=t, page=None, index=0, text=md)
+                                      for t, md in docs.items()])
+    text = schemadoc.joined(docs, storage.parent.name)
+    (storage / "schema" / "schema.md").write_text(text, encoding="utf-8")
+    out = {"tables": len(docs), "described": sum(map(schemadoc.described, docs.values()))}
+    if not w.pg:
+        p = Path(cfg.path).expanduser()
+        p = (p if p.is_absolute() else APP_DIR / p).parent / "schema.md"
+        p.write_text(text, encoding="utf-8")
+        out["file"] = str(p)
+    log(f"dp_schema_docs: {out['tables']} tài liệu Markdown ({out['described']} có mô tả)"
+        + (f" · {out['file']}" if out.get("file") else ""))
+    return out
 
 
 def _files(w: _Writer, inventory: dict) -> int:
@@ -210,37 +259,48 @@ def _files(w: _Writer, inventory: dict) -> int:
     return w.insert("dp_files", ["path", "format", "route", "status", "error", "sha256", "size"], rows)
 
 
-def _chunks(w: _Writer, chunks: list[Chunk]) -> dict:
-    w.drop("dp_chunks")
+def _text_table(w: _Writer, table: str, chunks: list[Chunk]) -> str:
+    """table(id, file, section, page, chunk_index, text, folded) + a keyword index on folded."""
+    from .search import fold                     # accents and case off, same length as the text
+    fts = f"{table}_fts"
+    w.drop(table)
     if not w.pg:
-        w.cur.execute("DROP TABLE IF EXISTS dp_chunks_fts")
-    w.cur.execute(f"CREATE TABLE {w.name('dp_chunks')} (id {'BIGINT' if w.pg else 'INTEGER'} PRIMARY KEY, "
-                  f"file TEXT, section TEXT, page INTEGER, chunk_index INTEGER, text TEXT)")
-    n = w.insert("dp_chunks", ["id", "file", "section", "page", "chunk_index", "text"],
-                 [(i + 1, c.file, c.section, c.page, c.index, c.text) for i, c in enumerate(chunks)])
-    index = "none"
+        w.cur.execute(f"DROP TABLE IF EXISTS {fts}")
+    w.cur.execute(f"CREATE TABLE {w.name(table)} (id {'BIGINT' if w.pg else 'INTEGER'} PRIMARY KEY, "
+                  f"file TEXT, section TEXT, page INTEGER, chunk_index INTEGER, text TEXT, folded TEXT)")
+    w.insert(table, ["id", "file", "section", "page", "chunk_index", "text", "folded"],
+             [(i + 1, c.file, c.section, c.page, c.index, c.text, fold(c.text)) for i, c in enumerate(chunks)])
     if w.pg:
-        w.cur.execute(f"CREATE INDEX ON {w.name('dp_chunks')} USING GIN (to_tsvector('simple', text))")
-        index = "GIN to_tsvector('simple', text)"
-    elif _sqlite_has_fts5(w.conn):
-        w.cur.execute("CREATE VIRTUAL TABLE dp_chunks_fts USING fts5(text, content='dp_chunks', content_rowid='id')")
-        w.cur.execute("INSERT INTO dp_chunks_fts(dp_chunks_fts) VALUES ('rebuild')")
-        index = "FTS5 dp_chunks_fts"
-    return {"chunks": n, "keyword_index": index}
+        w.cur.execute(f"CREATE INDEX ON {w.name(table)} USING GIN (to_tsvector('simple', folded))")
+        return "GIN to_tsvector('simple', folded)"
+    if _sqlite_has_fts5(w.conn):
+        w.cur.execute(f"CREATE VIRTUAL TABLE {fts} USING fts5(folded, content='{table}', content_rowid='id')")
+        w.cur.execute(f"INSERT INTO {fts}({fts}) VALUES ('rebuild')")
+        return f"FTS5 {fts}"
+    return "none"
 
 
-def write(cfg: DestConfig, storage: Path, inventory: dict, chunks: list[Chunk], log) -> dict:
-    """Write everything in one transaction: on any error nothing of this run stays."""
+def write(cfg: DestConfig, storage: Path, inventory: dict, chunks: list[Chunk], log,
+          sheet_text: list[Chunk] = (), drop=()) -> dict:
+    """Write everything in one transaction: on any error nothing of this run stays.
+    drop: SSOT tables of this run written earlier under another name (renamed by step 8b)."""
     w = _Writer(cfg)
     ok = False
     try:
+        for t in drop:
+            w.drop(t)
         out = {"destination": cfg.label()}
         if (storage / "schema" / "graph.json").exists():
             out["ssot"] = _ssot_tables(w, storage / "schema", log)
+            out["schema_docs"] = _schema_docs(w, cfg, storage, log)
         out["files"] = _files(w, inventory)
         log(f"dp_files: {out['files']} file")
-        out.update(_chunks(w, chunks))
-        log(f"dp_chunks: {out['chunks']} đoạn, index {out['keyword_index']}")
+        out["keyword_index"] = _text_table(w, "dp_chunks", list(chunks))
+        out["chunks"] = len(chunks)
+        log(f"dp_chunks: {out['chunks']} đoạn văn bản, index {out['keyword_index']}")
+        _text_table(w, "dp_sheet_text", list(sheet_text))
+        out["sheet_chunks"] = len(sheet_text)
+        log(f"dp_sheet_text: {out['sheet_chunks']} đoạn từ bảng tính (chỉ để tìm chữ)")
         ok = True
         return out
     finally:

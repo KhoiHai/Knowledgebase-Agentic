@@ -6,9 +6,11 @@ Y; such Ys (text / date, not constant, never filled where X is empty) move to a 
 and only X stays. Applied again to the new table: lines -> orders -> customers; lines -> products.
 Lossless: the moved values are rebuilt by joining on X.
 
-Merge: a table whose single text key values are (>= ENTITY_MERGE_MIN) found in the key of another
-is the same entity (the customers split from the orders, all in the customer list of 02_DanhMuc):
-rows and columns are combined, the values of the original table first. Not when only part of the
+Merge: a table split from another whose single text key values are (>= ENTITY_MERGE_MIN) found in
+the key of another is the same entity (the customers split from the orders, all in the customer list
+of 02_DanhMuc): rows and columns are combined. Two tables of their own files are not merged (a repair
+log keyed by batch, a shipment register whose codes are vouchers of the stock ledger): a foreign key
+relates them. Nor are tables that disagree on a value of a shared column. Not when only part of the
 keys are found (b19: sales use old and new product codes, the catalog is keyed by the old ones).
 """
 from __future__ import annotations
@@ -71,8 +73,9 @@ def _lost_values(original: pd.DataFrame, parent: pd.DataFrame, child: pd.DataFra
     return lost
 
 
-def split(t: Table) -> list[Table]:
-    """t (modified in place) followed by the tables split from it, recursively."""
+def split(t: Table, judge=None) -> list[Table]:
+    """t (modified in place) followed by the tables split from it, recursively. judge(t, x, deps) ->
+    the deps that really belong to X (step 8b, refine.py): the others stay in t."""
     out: list[Table] = []
     done: set[str] = set()
     while True:
@@ -81,6 +84,8 @@ def split(t: Table) -> list[Table]:
             break
         done.add(x)
         deps = _dependents(t, x)
+        if deps and judge:
+            deps = judge(t, x, deps)
         if not deps:
             continue
         original = t.df.copy()
@@ -94,11 +99,12 @@ def split(t: Table) -> list[Table]:
         lost = _lost_values(original, t.df, child_df, x, deps)
         t.checks.append({"table": t.name, "check": f"split by '{x}' is lossless (join rebuilds every value)",
                          "ok": lost == 0, "detail": f"{lost} value(s) not rebuilt"})
-        out += split(child)
+        out += split(child, judge)
     return [t] + out
 
 
-def _merge_into(master: Table, other: Table) -> None:
+def _aligned(master: Table, other: Table) -> tuple[dict, pd.DataFrame, int]:
+    """other's columns renamed onto master's, and the number of values the two disagree on."""
     key_m, key_o = master.pk[0], other.pk[0]
     cols_m = [c for c in master.df.columns if c != SOURCE]
     cols_o = [c for c in other.df.columns if c != SOURCE]
@@ -111,13 +117,21 @@ def _merge_into(master: Table, other: Table) -> None:
     for c in cols_o:
         if c not in rename:
             rename[c] = c if c not in master.df.columns else f"{c}_{other.name}"
-            master.kinds[rename[c]] = other.kinds[c]
     o = other.df.rename(columns=rename)
-    new_keys = int((~o[key_m].isin(master.df[key_m])).sum())
     both = master.df.merge(o, on=key_m, suffixes=("", "__o"))
     conflicts = sum(int((both[c].notna() & both[f"{c}__o"].notna()
                          & (both[c].astype("string") != both[f"{c}__o"].astype("string"))).sum())
                     for c in o.columns if c != key_m and c != SOURCE and f"{c}__o" in both)
+    return rename, o, conflicts
+
+
+def _merge_into(master: Table, other: Table) -> None:
+    key_m = master.pk[0]
+    rename, o, conflicts = _aligned(master, other)
+    for c, new in rename.items():
+        if new not in master.kinds:
+            master.kinds[new] = other.kinds[c]
+    new_keys = int((~o[key_m].isin(master.df[key_m])).sum())
     master.checks.append({"table": master.name, "check": f"merge of '{other.name}' agrees on shared keys",
                           "ok": conflicts == 0, "detail": f"{conflicts} conflicting value(s), the original kept"})
     merged = master.df.set_index(key_m).combine_first(o.set_index(key_m)).reset_index()
@@ -131,6 +145,7 @@ def _merge_into(master: Table, other: Table) -> None:
 
 
 def merge_entities(tables: list[Table]) -> list[Table]:
+    refused: set[tuple[int, int]] = set()
     while True:
         ents = [t for t in tables if len(t.pk) == 1 and t.kinds[t.pk[0]] == "text"]
         pair = None
@@ -140,8 +155,13 @@ def merge_entities(tables: list[Table]) -> list[Table]:
                     continue
                 master, other = sorted((a, b), key=lambda t: (t.origin != "split", t.df.shape[1], t.rows),
                                        reverse=True)
+                if not ({"split", "merge"} & {a.origin, b.origin}) or (id(master), id(other)) in refused:
+                    continue                          # two tables of their own files: related by a FK
                 km, ko = set(master.df[master.pk[0]]), set(other.df[other.pk[0]])
                 if len(km & ko) >= 2 and len(km & ko) / len(ko) >= ENTITY_MERGE_MIN:
+                    if _aligned(master, other)[2]:
+                        refused.add((id(master), id(other)))   # same keys, other values: not one entity
+                        continue
                     pair = (master, other)            # (almost) every key of `other` is in `master`
                     break
             if pair:
@@ -154,10 +174,18 @@ def merge_entities(tables: list[Table]) -> list[Table]:
         detect_keys(master)
 
 
-def normalize(tables: list[Table]) -> list[Table]:
+def normalize(tables: list[Table], judge=None, workers: int = 1) -> list[Table]:
+    """workers > 1: the tables are split at the same time (each one alone: its questions to the model
+    wait in parallel); the result is the same, in the same order."""
     out: list[Table] = []
-    for t in tables:
-        out += split(t)
+    if workers > 1 and judge and len(tables) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(workers) as pool:
+            for part in pool.map(lambda t: split(t, judge), tables):
+                out += part
+    else:
+        for t in tables:
+            out += split(t, judge)
     for t in out:
         detect_keys(t)
     return _unique_names(merge_entities(out))

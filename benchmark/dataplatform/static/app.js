@@ -175,7 +175,7 @@ async function proceed() {
   $('proceed').disabled = true;
   try {
     const r = await api('/run', {source: {url: srcValue()}, destination: {kind: 'sqlite', path: dbPath()}});
-    erKey = ''; erSel = null; selPath = null; treeKey = '';
+    erKey = ''; erSel = null; selPath = null; treeKey = ''; docKey = '';
     $('fview').innerHTML = '<p class="empty">Chọn một file bên trái để xem nó được parse thế nào.</p>';
     watch(r.job_id);
     $('detail').scrollIntoView({behavior: 'smooth', block: 'start'});
@@ -189,16 +189,18 @@ const W = 150, H = 62;
 const NODES = [
   {k: 'source', x: 10, y: 100, t: 'Source', ep: true},
   {k: 'fetch', x: 196, y: 100, t: 'Lấy file'},
-  {k: 'inventory', x: 382, y: 100, t: 'Kiểm kê'},
-  {k: 'parse', x: 568, y: 100, t: 'Parse'},
-  {k: 'schema', x: 820, y: 14, t: 'Schema SSOT'},
-  {k: 'chunk', x: 800, y: 186, t: 'Chunk văn bản'},
-  {k: 'embed', x: 1040, y: 186, t: 'Embedding'},
-  {k: 'write', x: 1270, y: 100, t: 'Ghi'},
-  {k: 'dest', x: 1456, y: 100, t: 'Destination', ep: true},
+  {k: 'raw', x: 382, y: 100, t: 'Lưu raw'},
+  {k: 'inventory', x: 568, y: 100, t: 'Kiểm kê'},
+  {k: 'parse', x: 754, y: 100, t: 'Parse'},
+  {k: 'schema', x: 1006, y: 14, t: 'Schema SSOT'},
+  {k: 'chunk', x: 986, y: 186, t: 'Chunk + index'},
+  {k: 'embed', x: 1226, y: 186, t: 'Embedding'},
+  {k: 'write', x: 1456, y: 100, t: 'Ghi'},
+  {k: 'describe', x: 1666, y: 14, t: 'Mô tả (LLM)'},
+  {k: 'dest', x: 1876, y: 100, t: 'Destination', ep: true},
 ];
-const EDGES = [['source', 'fetch'], ['fetch', 'inventory'], ['inventory', 'parse'], ['parse', 'schema'], ['parse', 'chunk'],
-  ['chunk', 'embed'], ['embed', 'write'], ['schema', 'write'], ['write', 'dest']];
+const EDGES = [['source', 'fetch'], ['fetch', 'raw'], ['raw', 'inventory'], ['inventory', 'parse'], ['parse', 'schema'], ['parse', 'chunk'],
+  ['chunk', 'embed'], ['embed', 'write'], ['schema', 'write'], ['write', 'dest'], ['write', 'describe'], ['describe', 'dest']];
 const node = k => NODES.find(n => n.k === k);
 function edgePath(a, b) {
   const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, dx = Math.max(30, (x2 - x1) / 2);
@@ -220,7 +222,7 @@ function buildFlow() {
       `<rect class="pt" x="${n.x + 14}" y="${n.y + H - 11}" width="${W - 28}" height="4" rx="2" visibility="hidden"/>` +
       `<rect class="pf" x="${n.x + 14}" y="${n.y + H - 11}" width="0" height="4" rx="2" visibility="hidden"/></g>`;
   }
-  $('flow').setAttribute('viewBox', '0 0 1616 262');
+  $('flow').setAttribute('viewBox', '0 0 2036 262');
   $('flow').innerHTML = out;
 }
 const short = (s, n = 21) => (s = String(s ?? '')).length > n ? s.slice(0, n - 1) + '…' : s;
@@ -234,12 +236,15 @@ function updateFlow(j) {
     dest: out ? `${out.ssot ? fmtN(out.ssot.rows) + ' dòng · ' : ''}${out.chunks} chunk` : 'SQLite'};
   const summary = {
     fetch: s => s.status === 'running' ? `${s.done}/${s.total} file` : `${c.total - fetchFailed}/${c.total} file`,
+    raw: () => j.result.raw ? `${j.result.raw.files} file · ${fmtBytes(j.result.raw.bytes)}` : '',
     inventory: () => `${flow.listed ?? c.total} file · ${c.skipped} bỏ qua`,
     parse: s => s.status === 'running' ? `${s.done}/${s.total} file` : `${c.parsed} ok · ${c.failed - fetchFailed} lỗi`,
     schema: () => sch ? `${sch.tables} bảng · ${sch.relations} kết nối` : '',
     chunk: () => j.result.chunks != null ? `${j.result.chunks} chunk` : '',
     embed: () => 'chưa làm',
     write: () => out ? 'đã ghi' : '',
+    describe: s => s.status === 'running' ? `${s.done}/${s.total} bảng` : s.status === 'skipped' ? 'không chạy'
+      : j.result.refine ? `${j.result.refine.described_tables} bảng có mô tả` : '',
   };
   for (const n of NODES) {
     const g = $('n-' + n.k), s = st[n.k];
@@ -266,9 +271,10 @@ function updateFlow(j) {
     'schema-write': sch ? `${sch.tables} bảng` : '',
   };
   for (const [a, b] of EDGES) {
-    const target = b === 'dest' ? st.write : st[b];
+    const target = b === 'dest' ? (a === 'describe' ? st.describe : st.write) : st[b];
     let cls = 'ed';
-    const skip = (b === 'embed' || a === 'embed') && st.embed.status === 'skipped' || a === 'schema' && st.schema.status === 'skipped';
+    const skip = (b === 'embed' || a === 'embed') && st.embed.status === 'skipped' || a === 'schema' && st.schema.status === 'skipped'
+      || (a === 'describe' || b === 'describe') && st.describe.status === 'skipped';
     if (skip) cls += ' skip';
     else if (target.status === 'running') cls += ' active';
     else if (target.status === 'failed') cls += ' bad';
@@ -285,7 +291,7 @@ function updateFlow(j) {
 
 // ================================================================ tabs
 function openTab(name) {
-  for (const t of ['files', 'er', 'log']) {
+  for (const t of ['files', 'er', 'doc', 'log']) {
     $('t-' + t).setAttribute('aria-selected', String(t === name));
     $('p-' + t).hidden = t !== name;
   }
@@ -580,21 +586,22 @@ function drawER(g) {
     const n = L.N[t.name], c = n.card, x = n.x, y = n.y;
     const nameX = x + 12 + c.badges * 24;
     let rows = '';
-    c.list.forEach(([name, type, flag], i) => {
+    c.list.forEach(([name, type, flag, desc], i) => {
       const cy = y + HEAD + ROW * i + ROW / 2;
       [...flag].forEach((k, bi) => {
         const cls = k === 'P' ? 'kp' : 'kf', bx = x + 10 + bi * 24;
         rows += `<rect class="${cls}" x="${bx}" y="${cy - 7}" width="21" height="14" rx="4"/>` +
           `<text class="${cls}" x="${bx + 10.5}" y="${cy + 3.5}" text-anchor="middle">${k}K</text>`;
       });
-      rows += `<text class="cn" x="${nameX}" y="${cy + 4}">${esc(short(name, c.badges > 1 ? 16 : 19))}<title>${esc(name)}</title></text>` +
+      rows += `<text class="cn" x="${nameX}" y="${cy + 4}">${esc(short(name, c.badges > 1 ? 16 : 19))}<title>${esc(name + (desc ? ': ' + desc : ''))}</title></text>` +
         `<text class="ct" x="${x + TW - 12}" y="${cy + 4}" text-anchor="end">${esc(type)}</text>`;
     });
     if (c.more > 0) rows += `<text class="more" x="${x + 12}" y="${y + HEAD + ROW * c.list.length + ROW / 2 + 4}">+ ${c.more} cột khác</text>`;
-    cards += `<g class="tb" data-t="${esc(t.name)}" tabindex="0" role="button" aria-label="${esc(`Bảng ${t.name}, ${t.rows} dòng`)}">` +
+    cards += `<g class="tb" data-t="${esc(t.name)}" tabindex="0" role="button" aria-label="${esc(`Bảng ${t.name}, ${t.rows} dòng${t.desc ? '. ' + t.desc : ''}`)}">` +
+      (t.desc ? `<title>${esc(t.name + ': ' + t.desc)}</title>` : '') +
       `<rect class="b" x="${x}" y="${y}" width="${TW}" height="${n.h}" rx="12"/>` +
       `<path class="h" d="M${x + 1},${y + HEAD} V${y + 12} a11,11 0 0 1 11,-11 H${x + TW - 12} a11,11 0 0 1 11,11 V${y + HEAD} z"/>` +
-      `<text class="tn" x="${x + 12}" y="${y + 22}">${esc(short(t.name, 20))}<title>${esc(t.name)}</title></text>` +
+      `<text class="tn" x="${x + 12}" y="${y + 22}">${esc(short(t.name, 20))}<title>${esc(t.name + (t.desc ? ": " + t.desc : ""))}</title></text>` +
       `<text class="tr" x="${x + TW - 12}" y="${y + 22}" text-anchor="end">${fmtN(t.rows)} dòng</text>${rows}</g>`;
   }
   let labels = '';
@@ -627,6 +634,56 @@ function showTable(name) {
 }
 
 // ================================================================ detail
+// ================================================================ schema as Markdown
+let docKey = '', docBusy = false;
+// Markdown written by app/schemadoc.py: headings, paragraphs, lists, tables, `code`, _em_
+const inline = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/(^|\s)_([^_]+)_(?=\s|$)/g, '$1<em>$2</em>');
+function mdHtml(md) {
+  const out = [], lines = md.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (!l.trim()) continue;
+    if (l.startsWith('## ')) out.push(`<h2>${inline(l.slice(3))}</h2>`);
+    else if (l.startsWith('- ')) {
+      const items = [];
+      for (; i < lines.length && lines[i].startsWith('- '); i++) items.push(`<li>${inline(lines[i].slice(2))}</li>`);
+      i--; out.push(`<ul>${items.join('')}</ul>`);
+    } else if (l.startsWith('|')) {
+      const rows = [];
+      for (; i < lines.length && lines[i].startsWith('|'); i++) rows.push(lines[i].slice(1, -1).split('|').map(c => c.trim()));
+      i--;
+      const [head, , ...body] = rows;
+      out.push(`<div class="tw"><table><thead><tr>${head.map(c => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>`
+        + body.map(r => `<tr>${r.map(c => c ? `<td>${inline(c)}</td>` : '<td class="nul">–</td>').join('')}</tr>`).join('')
+        + '</tbody></table></div>');
+    } else out.push(`<p>${inline(l)}</p>`);
+  }
+  return out.join('');
+}
+
+async function loadDoc(j) {
+  const st = j.stages.find(s => s.key === 'describe') || {};
+  const key = j.id + ':' + (j.result.graph_rev || 0) + ':' + st.status;
+  const wait = st.status === 'running' || (st.status === 'pending' && j.status === 'running');
+  if (wait) $('doc-state').textContent =
+    `Schema đã có. LLM đang viết tên và mô tả${st.detail ? ' (' + st.detail + ')' : ''}: xong sẽ tự hiện ở đây.`;
+  if (docKey === key || docBusy) return;
+  docBusy = true;
+  try {
+    const d = await api('/jobs/' + j.id + '/schema');
+    docKey = key;
+    const n = d.tables.filter(t => t.described).length;
+    if (!wait) $('doc-state').textContent = `${d.tables.length} bảng · ${n} bảng có mô tả`
+      + (n < d.tables.length && st.status === 'skipped' ? ` (bước mô tả bị bỏ qua: ${st.detail})` : '')
+      + '. Lưu trong dp_schema_docs (Markdown) và dp_catalog.';
+    $('doc-dl').href = '/api/jobs/' + j.id + '/schema.md';
+    $('doc-toc').innerHTML = d.tables.map(t =>
+      `<a href="#" data-t="${esc(t.name)}" class="${t.described ? '' : 'wait'}" title="${t.described ? 'có mô tả' : 'chưa có mô tả'}"><span class="dot"></span>${esc(t.name)}</a>`).join('');
+    $('doc-body').innerHTML = d.tables.map(t =>
+      `<article class="doccard${t.described ? '' : ' wait'}" id="doc-${esc(t.name)}">${mdHtml(t.markdown)}</article>`).join('');
+  } catch (e) { /* asked again on the next poll */ } finally { docBusy = false; }
+}
+
 const JOB = {running: 'Đang chạy', done: 'Hoàn tất', failed: 'Dừng vì lỗi'};
 const fmtSec = s => s < 60 ? `${Math.round(s)} giây` : `${Math.floor(s / 60)} phút ${Math.round(s % 60)} giây`;
 
@@ -656,7 +713,11 @@ function render(j) {
   const g = j.result.graph;
   $('er-wrap').hidden = !g;
   $('er-empty').hidden = !!g;
-  if (g && erKey !== j.id) { erKey = j.id; drawER(g); }
+  const gKey = j.id + ':' + (j.result.graph_rev || 0);      // drawn again when step 8b renames / describes
+  if (g && erKey !== gKey) { erKey = gKey; drawER(g); }
+  $('doc-wrap').hidden = !g;
+  $('doc-empty').hidden = !!g;
+  if (g) loadDoc(j);
   const log = $('log'), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
   log.textContent = j.log.map(([t, m]) => `${t}  ${m}`).join('\n');
   if (atEnd) log.scrollTop = log.scrollHeight;
@@ -717,7 +778,13 @@ $('pk-new').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preven
 $('pk-ok').addEventListener('click', () => { $('dst-folder').value = pkPath; $('picker').close(); verifyDest(); });
 
 $('proceed').addEventListener('click', proceed);
-for (const t of ['files', 'er', 'log']) $('t-' + t).addEventListener('click', () => openTab(t));
+$('doc-toc').addEventListener('click', e => {
+  const a = e.target.closest('a[data-t]');
+  if (!a) return;
+  e.preventDefault();
+  document.getElementById('doc-' + a.dataset.t)?.scrollIntoView({behavior: 'smooth', block: 'start'});
+});
+for (const t of ['files', 'er', 'doc', 'log']) $('t-' + t).addEventListener('click', () => openTab(t));
 $('f-search').addEventListener('input', renderTree);
 document.querySelectorAll('.flt button').forEach(b => b.addEventListener('click', () => {
   filter = b.dataset.f;
@@ -768,4 +835,66 @@ $('fview').addEventListener('click', e => {
     if (j.id) j.status === 'running' ? watch(j.id) : render(j);
   } catch (e) { /* no job yet */ }
 })();
+
+// ================================================================ pages: Nạp dữ liệu | Tài liệu
+function showPage() {
+  const docs = location.hash.startsWith('#docs');
+  const q = new URLSearchParams(location.hash.split('?')[1] || '').get('q');
+  $('page-ingest').hidden = docs;
+  $('page-docs').hidden = !docs;
+  $(docs ? 'nav-docs' : 'nav-ingest').setAttribute('aria-current', 'page');
+  $(docs ? 'nav-ingest' : 'nav-docs').removeAttribute('aria-current');
+  if (docs) $('s-q').focus();
+  if (docs && q && q !== $('s-q').value) { $('s-q').value = q; runSearch(); }
+}
+window.addEventListener('hashchange', showPage);
+
+const ROUTE_TAG = {sql: 'Bảng tính', doc: 'Văn bản'};
+function hitHtml(f) {
+  const cut = f.path.lastIndexOf('/');
+  const dir = cut >= 0 ? f.path.slice(0, cut) : '', name = f.path.slice(cut + 1);
+  const tags = (f.route ? `<span class="tg ${esc(f.route)}">${ROUTE_TAG[f.route] || esc(f.route)}</span>` : '') +
+    (f.format ? `<span class="tg">${esc(f.format)}</span>` : '') +
+    (f.status && f.status !== 'parsed' ? `<span class="tg">${f.status === 'unsupported' ? 'chưa đọc được nội dung' : esc(f.status)}</span>` : '');
+  const count = f.hits ? `${fmtN(f.hits)} chỗ khớp` : 'khớp tên file';
+  const snips = f.snippets.map(x => `<li><small>${esc(x.section || '')}${x.page ? ' · tr. ' + x.page : ''}</small>` +
+    `${esc(x.before)}<mark>${esc(x.match)}</mark>${esc(x.after)}</li>`).join('');
+  return `<li class="hit"><div class="hd"><a class="nm" href="/api/raw?path=${encodeURIComponent(f.path)}" target="_blank" rel="noopener">${esc(name)}</a>` +
+    `${tags}<span class="n">${count}</span></div>${dir ? `<div class="dir">${esc(dir)}</div>` : ''}` +
+    (snips ? `<ul>${snips}</ul>` : '') + '</li>';
+}
+
+let searching = 0;
+async function runSearch(ev) {
+  ev?.preventDefault();
+  const q = $('s-q').value.trim();
+  const st = $('s-state');
+  if (q.length < 2) { st.className = 'state bad'; st.textContent = 'Gõ ít nhất 2 ký tự'; return; }
+  const me = ++searching;
+  history.replaceState(null, '', '#docs?q=' + encodeURIComponent(q));     // a link to these results
+  st.className = 'state'; st.textContent = 'Đang tìm…';
+  $('s-go').disabled = true;
+  try {
+    const t0 = performance.now();
+    const r = await fetch('/api/search?q=' + encodeURIComponent(q));
+    const d = await r.json();
+    if (me !== searching) return;
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    const ms = Math.round(performance.now() - t0);
+    st.className = 'state ' + (d.total_files ? 'ok' : 'bad');
+    st.textContent = d.total_files
+      ? `${fmtN(d.total_files)} file có chứa “${q}” · ${fmtN(d.total_hits)} chỗ khớp · ${ms} ms` +
+        (d.files.length < d.total_files ? ` (hiện ${d.files.length} file đầu)` : '')
+      : `Không có file nào chứa “${q}”`;
+    $('s-results').innerHTML = d.files.map(hitHtml).join('');
+  } catch (e) {
+    st.className = 'state bad'; st.textContent = e.message;
+    $('s-results').innerHTML = '';
+  } finally {
+    if (me === searching) $('s-go').disabled = false;
+  }
+}
+$('s-form').addEventListener('submit', runSearch);
+
+showPage();
 }

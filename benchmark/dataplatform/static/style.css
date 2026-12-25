@@ -228,3 +228,46 @@ dialog::backdrop{background:rgba(34,27,22,.35)}
 .pkfoot input{font-size:13.5px;padding:7px 12px}
 @media(max-width:860px){.split{grid-template-columns:minmax(0,1fr)}.treebox{position:static}.pkbody{grid-template-columns:minmax(0,1fr)}.places{max-height:120px}}
 @media(max-width:700px){.top,.content{padding-left:16px;padding-right:16px}.shead{flex-wrap:wrap}.shead .seg{margin-left:0}}
+
+/* pages: Nạp dữ liệu | Tài liệu */
+.nav{display:flex;gap:6px;margin-right:auto;margin-left:36px}
+.nav a{color:var(--muted);text-decoration:none;font-weight:600;padding:8px 14px;border-radius:999px}
+.nav a:hover{color:var(--ink);background:#faf7f5}
+.nav a[aria-current="page"]{color:var(--or-dark);background:var(--or-soft)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.sbar .inline input{font-size:16px;padding:12px 14px}
+.sres{list-style:none;margin:18px 0 40px;padding:0;display:grid;gap:12px}
+.hit{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 18px;box-shadow:var(--card-shadow)}
+.hit .hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.hit .nm{font-weight:700;font-size:15px;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
+.hit .nm:hover{color:var(--or-dark);text-decoration:underline}
+.hit .dir{color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.hit .tg{font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 9px;background:#faf7f5;border:1px solid var(--line);color:var(--muted)}
+.hit .tg.sql{background:#eef6ff;border-color:#d6e8fb;color:#1d5fa8}.hit .tg.doc{background:var(--or-soft);border-color:#ffd9bf;color:var(--or-dark)}
+.hit .n{margin-left:auto;color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.hit ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px}
+.hit li{font-size:13px;color:#5a4f48;background:#fbf9f7;border-radius:8px;padding:6px 10px;overflow-wrap:anywhere}
+.hit li small{color:var(--muted);margin-right:6px}
+.hit mark{background:#ffe08a;color:var(--ink);border-radius:3px;padding:0 1px}
+/* schema as Markdown */
+.dochead{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.dochead .state{margin:0;flex:1}
+.btnlink{text-decoration:none;display:inline-block}
+.doclayout{display:grid;grid-template-columns:190px minmax(0,1fr);gap:18px}
+.doctoc{position:sticky;top:12px;align-self:start;display:flex;flex-direction:column;gap:2px;max-height:70vh;overflow:auto}
+.doctoc a{color:var(--ink);text-decoration:none;font-size:13px;padding:6px 10px;border-radius:8px;display:flex;gap:6px;align-items:center}
+.doctoc a:hover{background:var(--or-soft)}
+.doctoc a .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
+.doctoc a.wait .dot{background:var(--grey)}
+.docbody{display:flex;flex-direction:column;gap:14px;min-width:0}
+.doccard{border:1px solid var(--line);border-radius:14px;padding:4px 18px 14px;background:#fff}
+.doccard h2{font-size:16px;margin:12px 0 4px}
+.doccard p{margin:6px 0}
+.doccard ul{margin:6px 0;padding-left:18px;font-size:13px;color:var(--muted)}
+.doccard code{background:#faf7f5;border-radius:5px;padding:1px 5px;font-size:12px}
+.doccard em{color:var(--muted)}
+.doccard .tw{overflow:auto;margin-top:8px}
+.doccard td{font-size:12.5px;padding:6px 10px}
+.doccard td:last-child{color:var(--muted)}
+.doccard.wait p:first-of-type{color:var(--muted)}
+@media (max-width:760px){.doclayout{grid-template-columns:1fr}.doctoc{position:static;flex-direction:row;flex-wrap:wrap;max-height:none}}

@@ -9,10 +9,14 @@
 <body>
 <header class="top">
   <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i></span><b>DATAPLATFORM</b></div>
+  <nav class="nav" aria-label="Trang">
+    <a href="#ingest" id="nav-ingest" aria-current="page">Nạp dữ liệu</a>
+    <a href="#docs" id="nav-docs">Tài liệu</a>
+  </nav>
   <span class="badge">demo</span>
 </header>
 
-<main class="content">
+<main class="content" id="page-ingest">
   <div class="heading">
     <span class="eyebrow">NẠP DỮ LIỆU</span>
     <h1>Source → SSOT → Destination</h1>
@@ -92,6 +96,7 @@
     <div class="tabs" role="tablist" aria-label="Chi tiết">
       <button type="button" role="tab" id="t-files" aria-controls="p-files" aria-selected="true">File &amp; kết quả parse</button>
       <button type="button" role="tab" id="t-er" aria-controls="p-er" aria-selected="false">Bảng &amp; kết nối</button>
+      <button type="button" role="tab" id="t-doc" aria-controls="p-doc" aria-selected="false">Mô tả schema</button>
       <button type="button" role="tab" id="t-log" aria-controls="p-log" aria-selected="false">Nhật ký</button>
     </div>
 
@@ -117,10 +122,37 @@
       <div class="scroll erbox" id="er-wrap" hidden><svg id="er" role="img" aria-label="Sơ đồ các bảng SSOT và khoá ngoại giữa chúng"></svg></div>
     </div>
 
+    <div id="p-doc" role="tabpanel" aria-labelledby="t-doc" class="panel" hidden>
+      <p id="doc-empty" class="empty">Chưa có schema.</p>
+      <div id="doc-wrap" hidden>
+        <div class="dochead"><p id="doc-state" class="state" aria-live="polite"></p>
+          <a id="doc-dl" class="ghost sm btnlink" href="#" download>Tải schema.md</a></div>
+        <div class="doclayout">
+          <nav id="doc-toc" class="doctoc" aria-label="Các bảng"></nav>
+          <div id="doc-body" class="docbody"></div>
+        </div>
+      </div>
+    </div>
+
     <div id="p-log" role="tabpanel" aria-labelledby="t-log" class="panel" hidden>
       <pre id="log"></pre>
     </div>
   </section>
+</main>
+
+<main class="content" id="page-docs" hidden>
+  <div class="heading">
+    <span class="eyebrow">TÀI LIỆU</span>
+    <h1>Tìm trong mọi file</h1>
+    <p>Gõ một từ, một mã hay một tên rồi nhấn Search: ra mọi file có chứa nó, cả văn bản (PDF, Word) lẫn bảng tính. Không phân biệt dấu và hoa thường.</p>
+  </div>
+  <form id="s-form" class="section sbar" role="search">
+    <label for="s-q" class="sr">Từ cần tìm</label>
+    <div class="inline"><input id="s-q" type="search" autocomplete="off" spellcheck="false" placeholder="vd: hóa đơn, SO25-001, Oak timber">
+      <button id="s-go" type="submit" class="primary">Search</button></div>
+    <p id="s-state" class="state" aria-live="polite"></p>
+  </form>
+  <ol id="s-results" class="sres" aria-label="Kết quả"></ol>
 </main>
 
 <dialog id="picker" aria-labelledby="pk-title">
